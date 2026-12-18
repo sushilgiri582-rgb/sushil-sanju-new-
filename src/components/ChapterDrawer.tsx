@@ -1,9 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Camera, Clock, Film, Search, X } from 'lucide-react';
+import { Camera, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { BOOK_CHAPTERS } from '../data/chapters';
 import { COPY, SITE_PAGES } from '../data/i18n';
 import { Language, MemoryRecord, PageId } from '../types/story';
+import { ChapterStoryArtIllustration } from './ChapterStoryArt';
 import {
   ChapterFilterId,
   ChapterMediaSummary,
@@ -319,7 +320,14 @@ export function ChapterDrawer({
                                   compact
                                 />
                               </div>
-                            ) : null}
+                            ) : (
+                              <div className="h-12 w-12 shrink-0 overflow-hidden border border-[#D9B668]/25">
+                                <ChapterStoryArtIllustration
+                                  chapter={chapter}
+                                  plateIndex={0}
+                                />
+                              </div>
+                            )}
                           </div>
 
                           <div className="mt-2.5 flex items-center justify-between border-t border-[#D9B668]/12 pt-2 text-[11px]">
@@ -337,12 +345,9 @@ export function ChapterDrawer({
                               )}
                             </span>
 
-                            {summary.totalMediaCount === 0 && (
-                              <span className="inline-flex items-center gap-1 text-[#D9B668]/80">
-                                <Clock className="h-3 w-3" aria-hidden="true" />
-                                <span>
-                                  {language === 'ne' ? 'सिङ्क प्रतीक्षा' : 'Awaiting Drive Sync'}
-                                </span>
+                            {summary.totalMediaCount < 3 && (
+                              <span className="text-[#E6CB8E]/90">
+                                {3 - summary.totalMediaCount} Story Art
                               </span>
                             )}
                           </div>

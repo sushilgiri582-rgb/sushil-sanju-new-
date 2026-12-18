@@ -5,10 +5,8 @@ import {
   BookOpen,
   Calendar,
   Camera,
-  Clock,
   Feather,
   FileText,
-  Film,
   Images,
   Loader2,
   MapPin,
@@ -16,6 +14,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
+import {
+  buildChapterThreeSlots,
+  StoryArtCard,
+  StoryArtLightboxModal,
+} from '../components/ChapterStoryArt';
 import {
   getChapterMediaSummary,
   getChapterMoodLabel,
@@ -62,6 +65,10 @@ export function OurStoryView({
   const nextChapter = BOOK_CHAPTERS.find((c) => c.number === chapter.number + 1);
 
   const chapterMedia = getChapterMediaSummary(chapter.number, publishedMemories);
+  const chapterSlots = useMemo(
+    () => buildChapterThreeSlots(chapter, publishedMemories),
+    [chapter, publishedMemories]
+  );
   const linkedMemories = chapterMedia.memories;
   const linkedInventory = STORY_INVENTORY.filter(
     (item) => item.proposedChapterNumber === chapter.number
@@ -87,26 +94,9 @@ export function OurStoryView({
     'all'
   );
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [storyArtPlateIndex, setStoryArtPlateIndex] = useState<0 | 1 | 2 | null>(null);
 
-  const chapterMediaEntries = useMemo<GalleryMediaEntry[]>(() => {
-    const list: GalleryMediaEntry[] = [];
-    const seenKeys = new Set<string>();
-    for (const mem of linkedMemories) {
-      const normalized = normalizeMemoryAssets(mem);
-      for (const entry of normalized.all) {
-        const key =
-          entry.driveFileId ||
-          entry.asset.id ||
-          entry.asset.displayUrl ||
-          entry.asset.fileName;
-        if (key && !seenKeys.has(key)) {
-          seenKeys.add(key);
-          list.push(entry);
-        }
-      }
-    }
-    return list;
-  }, [linkedMemories]);
+  const chapterMediaEntries = chapterSlots.allVerified;
 
   const visibleLightboxEntries = useMemo(() => {
     if (chapterMediaFilter === 'all') return chapterMediaEntries;
@@ -132,6 +122,7 @@ export function OurStoryView({
     setPoeticError(null);
     setChapterMediaFilter('all');
     setLightboxIndex(null);
+    setStoryArtPlateIndex(null);
   }, [chapter.number, language]);
 
   const handleGeneratePoetic = async (mode: 'poetic' | 'remix') => {
@@ -314,26 +305,34 @@ export function OurStoryView({
               </span>
             )}
             <span className="tabular-nums inline-flex items-center gap-1.5 text-[#521322]">
-              {chapterMedia.totalMediaCount > 0 ? (
+              {chapterSlots.verifiedCount > 0 ? (
                 <>
                   <Camera className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
                     {language === 'ne'
-                      ? `${chapterMedia.photos.length} तस्बिर · ${chapterMedia.videos.length} भिडियो`
-                      : `${chapterMedia.photos.length} ${
-                          chapterMedia.photos.length === 1 ? 'Photo' : 'Photos'
-                        } · ${chapterMedia.videos.length} ${
-                          chapterMedia.videos.length === 1 ? 'Video' : 'Videos'
+                      ? `${chapterSlots.verifiedPhotoCount} तस्बिर · ${chapterSlots.verifiedVideoCount} भिडियो${
+                          chapterSlots.storyArtCount > 0
+                            ? ` · ${chapterSlots.storyArtCount} Story Art`
+                            : ''
+                        }`
+                      : `${chapterSlots.verifiedPhotoCount} ${
+                          chapterSlots.verifiedPhotoCount === 1 ? 'Photo' : 'Photos'
+                        } · ${chapterSlots.verifiedVideoCount} ${
+                          chapterSlots.verifiedVideoCount === 1 ? 'Video' : 'Videos'
+                        }${
+                          chapterSlots.storyArtCount > 0
+                            ? ` · ${chapterSlots.storyArtCount} Story Art`
+                            : ''
                         }`}
                   </span>
                 </>
               ) : (
                 <>
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Feather className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
                     {language === 'ne'
-                      ? '० प्रमाणित मिडिया · ड्राइभ सिङ्क प्रतीक्षा'
-                      : '0 Verified Media · Awaiting Drive Sync'}
+                      ? '० प्रमाणित मिडिया · ३ Story Art'
+                      : '0 Verified Media · 3 Story Art'}
                   </span>
                 </>
               )}
@@ -562,65 +561,62 @@ export function OurStoryView({
                 )}
               </div>
 
-              {/* Quick Photo / Video Strip Preview Slot inside Reader */}
+              {/* 3-Slot Chapter Media Strip Preview (Verified Firestore Media + Story Art Fallback) */}
               <div className="mt-10 max-w-prose border border-[#1D1214]/15 bg-[#FFFFFF]/55 p-4">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium tracking-[0.16em] text-[#521322] uppercase">
                     {language === 'ne' ? 'तस्बिर र भिडियो स्ट्रिप' : 'Chapter Media Strip'}
                   </span>
                   <span className="tabular-nums text-[#5B484B]">
-                    {chapterMedia.totalMediaCount > 0
-                      ? `${chapterMedia.photos.length} Photos · ${chapterMedia.videos.length} Videos`
+                    {chapterSlots.verifiedCount > 0
+                      ? chapterSlots.storyArtCount > 0
+                        ? `${chapterSlots.verifiedPhotoCount} Photos · ${chapterSlots.verifiedVideoCount} Videos · ${chapterSlots.storyArtCount} Story Art`
+                        : `${chapterSlots.verifiedPhotoCount} Photos · ${chapterSlots.verifiedVideoCount} Videos`
                       : language === 'ne'
-                      ? '० फाइल · सिङ्क प्रतीक्षा'
-                      : '0 files · Awaiting Drive Sync'}
+                      ? '३ कथा कला (Story Art)'
+                      : '3 Story Art Plates'}
                   </span>
                 </div>
 
-                {chapterMediaEntries.length > 0 ? (
-                  <div className="mt-3 grid grid-cols-4 gap-2">
-                    {chapterMediaEntries.slice(0, 4).map((entry) => (
+                <div className="mt-3 grid grid-cols-3 gap-2.5">
+                  {chapterSlots.slots.map((slot) =>
+                    slot.kind === 'verified' ? (
                       <button
-                        key={entry.asset.id}
+                        key={slot.slotKey}
                         type="button"
-                        onClick={() => openLightboxForAsset(entry.asset.id)}
-                        className="group relative aspect-[4/3] overflow-hidden border border-[#1D1214]/15 bg-[#0B090A]/10"
+                        onClick={() => openLightboxForAsset(slot.entry.asset.id)}
+                        className="group relative aspect-[4/3] overflow-hidden border border-[#1D1214]/15 bg-[#0B090A]"
                       >
-                        {entry.mediaKind === 'photo' ? (
+                        {slot.entry.mediaKind === 'photo' ? (
                           <DirectPhotoImage
-                            asset={entry.asset}
-                            memory={entry.memory}
-                            alt={entry.asset.caption || chapter.title}
+                            asset={slot.entry.asset}
+                            memory={slot.entry.memory}
+                            alt={slot.entry.asset.caption || chapter.title}
                             compact
                             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                           />
                         ) : (
                           <DirectVideoPoster
-                            asset={entry.asset}
-                            memory={entry.memory}
-                            title={entry.asset.caption || chapter.title}
+                            asset={slot.entry.asset}
+                            memory={slot.entry.memory}
+                            title={slot.entry.asset.caption || chapter.title}
                             language={language}
                             compact
                           />
                         )}
                       </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="mt-3 grid grid-cols-3 gap-2">
-                    {[1, 2, 3].map((slot) => (
-                      <div
-                        key={slot}
-                        className="flex aspect-[4/3] flex-col items-center justify-center border border-[#1D1214]/12 bg-[#F5EFE4]/70 px-2 text-center"
-                      >
-                        <Camera className="h-4 w-4 text-[#521322]/45" aria-hidden="true" />
-                        <span className="mt-1 text-[10px] text-[#5B484B]">
-                          {language === 'ne' ? 'सिङ्क प्रतीक्षा' : 'Awaiting Drive Sync'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                    ) : (
+                      <StoryArtCard
+                        key={slot.slotKey}
+                        chapter={slot.chapter}
+                        plateIndex={slot.plateIndex}
+                        language={language}
+                        compact
+                        onClick={() => setStoryArtPlateIndex(slot.plateIndex)}
+                      />
+                    )
+                  )}
+                </div>
               </div>
 
           {/* Linked Inventory Events */}
@@ -666,13 +662,17 @@ export function OurStoryView({
                     : 'Linked Photographs & Videos'}
                 </h3>
                 <p className="tabular-nums mt-1 text-xs text-[#5B484B]">
-                  {chapterMedia.totalMediaCount > 0
-                    ? language === 'ne'
-                      ? `${chapterMedia.photos.length} प्रमाणित तस्बिर · ${chapterMedia.videos.length} भिडियो`
-                      : `${chapterMedia.photos.length} verified photo(s) · ${chapterMedia.videos.length} video(s)`
+                  {chapterSlots.verifiedCount > 0
+                    ? chapterSlots.storyArtCount > 0
+                      ? language === 'ne'
+                        ? `${chapterSlots.verifiedPhotoCount} प्रमाणित तस्बिर · ${chapterSlots.verifiedVideoCount} भिडियो · ${chapterSlots.storyArtCount} Story Art`
+                        : `${chapterSlots.verifiedPhotoCount} verified photo(s) · ${chapterSlots.verifiedVideoCount} video(s) · ${chapterSlots.storyArtCount} Story Art`
+                      : language === 'ne'
+                      ? `${chapterSlots.verifiedPhotoCount} प्रमाणित तस्बिर · ${chapterSlots.verifiedVideoCount} भिडियो`
+                      : `${chapterSlots.verifiedPhotoCount} verified photo(s) · ${chapterSlots.verifiedVideoCount} video(s)`
                     : language === 'ne'
-                    ? '० प्रमाणित मिडिया · गुगल ड्राइभ सिङ्क प्रतीक्षा'
-                    : '0 verified media · Awaiting Drive Sync'}
+                    ? '० प्रमाणित मिडिया · ३ अध्याय कथा कला (Story Art)'
+                    : '0 verified media · 3 Story Art visual plates'}
                 </p>
               </div>
 
@@ -740,7 +740,7 @@ export function OurStoryView({
               </div>
             </div>
 
-            {linkedMemories.length > 0 ? (
+            {linkedMemories.length > 0 && (
               <div className="mt-6 space-y-6">
                 {linkedMemories.map((mem) => {
                   const normalized = normalizeMemoryAssets(mem);
@@ -844,19 +844,40 @@ export function OurStoryView({
                   );
                 })}
               </div>
-            ) : (
-              <div className="mt-4 border border-[#1D1214]/15 bg-[#FFFFFF]/55 p-6">
-                <p className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wider text-[#521322] uppercase">
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {language === 'ne' ? 'ड्राइभ सिङ्क प्रतीक्षा' : 'Awaiting Drive Sync'}
-                  </span>
-                </p>
-                <p className="mt-2 text-sm leading-relaxed text-[#5B484B]">
-                  {t.noFakePhotosNotice}
-                </p>
-              </div>
             )}
+
+            {/* Fill any remaining chapter visual slots up to 3 with tailored Story Art */}
+            {chapterSlots.remainingStoryArtPlates.length > 0 &&
+              (chapterMediaFilter === 'all' || chapterSlots.verifiedCount === 0) && (
+                <div className="mt-6">
+                  {chapterSlots.verifiedCount > 0 && (
+                    <p className="mb-3 text-xs tracking-[0.16em] text-[#521322] uppercase">
+                      {language === 'ne'
+                        ? 'पूरक अध्याय कथा कला (Story Art)'
+                        : 'Companion Chapter Story Art'}
+                    </p>
+                  )}
+                  <div
+                    className={`grid gap-4 ${
+                      chapterSlots.remainingStoryArtPlates.length === 1
+                        ? 'sm:grid-cols-2'
+                        : chapterSlots.remainingStoryArtPlates.length === 2
+                        ? 'sm:grid-cols-2'
+                        : 'sm:grid-cols-3'
+                    }`}
+                  >
+                    {chapterSlots.remainingStoryArtPlates.map((plateIdx) => (
+                      <StoryArtCard
+                        key={`linked-art-${chapter.number}-${plateIdx}`}
+                        chapter={chapter}
+                        plateIndex={plateIdx}
+                        language={language}
+                        onClick={() => setStoryArtPlateIndex(plateIdx)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
           </div>
 
           {/* Previous / Next Chapter Pagination */}
@@ -995,6 +1016,13 @@ export function OurStoryView({
         activeIndex={lightboxIndex}
         language={language}
         onChangeIndex={setLightboxIndex}
+      />
+
+      <StoryArtLightboxModal
+        chapter={chapter}
+        plateIndex={storyArtPlateIndex}
+        language={language}
+        onChangePlate={setStoryArtPlateIndex}
       />
     </div>
   );

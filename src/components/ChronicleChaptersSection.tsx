@@ -3,11 +3,8 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
-  Camera,
   ChevronLeft,
   ChevronRight,
-  Clock,
-  Film,
   MapPin,
   Search,
   Sparkles,
@@ -16,6 +13,7 @@ import {
 import { KeyboardEvent, useMemo, useState } from 'react';
 import { BOOK_CHAPTERS } from '../data/chapters';
 import { BookChapter, Language, MediaAsset, MemoryRecord, PageId } from '../types/story';
+import { buildChapterThreeSlots, StoryArtCard } from './ChapterStoryArt';
 import {
   DirectPhotoImage,
   DirectVideoPoster,
@@ -299,7 +297,10 @@ export function ChronicleChaptersSection({
   const currentSpotlight = FEATURED_SPOTLIGHTS[slideState.index] ?? FEATURED_SPOTLIGHTS[0];
   const currentSpotlightChapter =
     BOOK_CHAPTERS.find((c) => c.number === currentSpotlight.chapterNumber) ?? BOOK_CHAPTERS[0];
-  const currentSpotlightSummary = summariesByChapter.get(currentSpotlightChapter.number)!;
+  const currentSpotlightSlots = buildChapterThreeSlots(
+    currentSpotlightChapter,
+    publishedMemories
+  );
   const deckProgressPercent = Math.round(
     ((slideState.index + 1) / FEATURED_SPOTLIGHTS.length) * 100
   );
@@ -549,67 +550,62 @@ export function ChronicleChaptersSection({
                 </div>
               </div>
 
-              {/* Right Visual / Media Preview Panel */}
+              {/* Right Visual / Media Preview Panel (Always 3 Filled Media Cards) */}
               <div className="flex flex-col justify-between border border-[#D9B668]/20 bg-[#0B090A]/80 p-5 lg:col-span-5">
                 <div className="flex items-center justify-between border-b border-[#D9B668]/15 pb-3 text-xs">
                   <span className="tracking-[0.18em] text-[#D9B668] uppercase">
                     {language === 'ne' ? 'मिडिया झलक' : 'Chapter Media Vault'}
                   </span>
                   <span className="tabular-nums text-[#DFD5C3]">
-                    {currentSpotlightSummary.totalMediaCount > 0
-                      ? language === 'ne'
-                        ? `${currentSpotlightSummary.photos.length} तस्बिर · ${currentSpotlightSummary.videos.length} भिडियो`
-                        : `${currentSpotlightSummary.photos.length} Photos · ${currentSpotlightSummary.videos.length} Videos`
+                    {currentSpotlightSlots.verifiedCount > 0
+                      ? currentSpotlightSlots.storyArtCount > 0
+                        ? language === 'ne'
+                          ? `${currentSpotlightSlots.verifiedCount} प्रमाणित · ${currentSpotlightSlots.storyArtCount} Story Art`
+                          : `${currentSpotlightSlots.verifiedCount} Verified · ${currentSpotlightSlots.storyArtCount} Story Art`
+                        : language === 'ne'
+                        ? `${currentSpotlightSlots.verifiedPhotoCount} तस्बिर · ${currentSpotlightSlots.verifiedVideoCount} भिडियो`
+                        : `${currentSpotlightSlots.verifiedPhotoCount} Photos · ${currentSpotlightSlots.verifiedVideoCount} Videos`
                       : language === 'ne'
-                      ? '० प्रमाणित मिडिया'
-                      : '0 Verified Media'}
+                      ? '३ Story Art कार्ड'
+                      : '3 Story Art Cards'}
                   </span>
                 </div>
 
-                {currentSpotlightSummary.totalMediaCount > 0 ? (
-                  <div className="my-4 grid grid-cols-2 gap-2.5">
-                    {currentSpotlightSummary.photos.slice(0, 4).map((photo) => (
+                <div className="my-4 grid grid-cols-3 gap-2">
+                  {currentSpotlightSlots.slots.map((slot) =>
+                    slot.kind === 'verified' ? (
                       <div
-                        key={photo.id}
-                        className="aspect-[4/3] overflow-hidden border border-[#D9B668]/20 bg-[#140C0E]"
+                        key={slot.slotKey}
+                        className="aspect-[4/3] overflow-hidden border border-[#D9B668]/25 bg-[#140C0E]"
                       >
-                        <DirectPhotoImage
-                          asset={photo}
-                          alt={photo.caption || currentSpotlightChapter.title}
-                          compact
-                        />
+                        {slot.entry.mediaKind === 'photo' ? (
+                          <DirectPhotoImage
+                            asset={slot.entry.asset}
+                            memory={slot.entry.memory}
+                            alt={slot.entry.asset.caption || currentSpotlightChapter.title}
+                            compact
+                          />
+                        ) : (
+                          <DirectVideoPoster
+                            asset={slot.entry.asset}
+                            memory={slot.entry.memory}
+                            title={slot.entry.asset.caption || currentSpotlightChapter.title}
+                            language={language}
+                            compact
+                          />
+                        )}
                       </div>
-                    ))}
-                    {currentSpotlightSummary.photos.length < 4 &&
-                      currentSpotlightSummary.videos
-                        .slice(0, 4 - currentSpotlightSummary.photos.length)
-                        .map((vid) => (
-                          <div
-                            key={vid.id}
-                            className="aspect-[4/3] overflow-hidden border border-[#D9B668]/20 bg-[#140C0E]"
-                          >
-                            <DirectVideoPoster
-                              asset={vid}
-                              title={vid.caption || currentSpotlightChapter.title}
-                              language={language}
-                              compact
-                            />
-                          </div>
-                        ))}
-                  </div>
-                ) : (
-                  <div className="my-4 flex flex-1 flex-col items-center justify-center border border-[#D9B668]/12 bg-[#140C0E]/75 px-4 py-8 text-center">
-                    <Camera className="h-6 w-6 text-[#D9B668]/65" aria-hidden="true" />
-                    <p className="mt-3 text-xs font-medium tracking-wider text-[#E6CB8E] uppercase">
-                      {language === 'ne' ? 'ड्राइभ सिङ्क प्रतीक्षा' : 'Awaiting Drive Sync'}
-                    </p>
-                    <p className="mt-1.5 max-w-xs text-[11px] leading-relaxed text-[#A8998C]">
-                      {language === 'ne'
-                        ? 'यो अध्यायमा सुरक्षित वास्तविक तस्बिर तथा भिडियोहरू आयात र प्रमाणित भएपछि यहाँ स्वतः देखिनेछन्।'
-                        : 'Verified photographs and film reels for this chapter will appear here automatically once synced from Google Drive.'}
-                    </p>
-                  </div>
-                )}
+                    ) : (
+                      <StoryArtCard
+                        key={slot.slotKey}
+                        chapter={slot.chapter}
+                        plateIndex={slot.plateIndex}
+                        language={language}
+                        compact
+                      />
+                    )
+                  )}
+                </div>
 
                 <div className="flex items-center justify-between border-t border-[#D9B668]/15 pt-3 text-[11px] text-[#A8998C]">
                   <span>{currentSpotlightChapter.sourceReference}</span>
@@ -807,16 +803,15 @@ export function ChronicleChaptersSection({
         <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {filteredChapters.map((ch, cardIdx) => {
             const isActive = ch.number === activeChapterNumber;
-            const summary = summariesByChapter.get(ch.number)!;
+            const slotSummary = buildChapterThreeSlots(ch, publishedMemories);
             const excerpt =
               language === 'ne' && ch.paragraphsNe?.[0]
                 ? ch.paragraphsNe[0]
                 : ch.paragraphs[0] || '';
-            const previewStrip = [
-              ...summary.photos.map((p) => ({ kind: 'photo' as const, asset: p })),
-              ...summary.videos.map((v) => ({ kind: 'video' as const, asset: v })),
-            ].slice(0, 4);
-            const overflowCount = Math.max(0, summary.totalMediaCount - previewStrip.length);
+            const overflowCount = Math.max(
+              0,
+              slotSummary.verifiedCount - Math.min(3, slotSummary.verifiedCount)
+            );
 
             return (
               <motion.button
@@ -882,14 +877,14 @@ export function ChronicleChaptersSection({
                 <div className="mt-5 border-t border-[#D9B668]/14 pt-3.5">
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="tabular-nums text-[#DFD5C3]">
-                      {summary.totalMediaCount > 0 ? (
+                      {slotSummary.verifiedCount > 0 ? (
                         language === 'ne' ? (
-                          `${summary.photos.length} तस्बिर · ${summary.videos.length} भिडियो`
+                          `${slotSummary.verifiedPhotoCount} तस्बिर · ${slotSummary.verifiedVideoCount} भिडियो`
                         ) : (
-                          `${summary.photos.length} ${
-                            summary.photos.length === 1 ? 'Photo' : 'Photos'
-                          } · ${summary.videos.length} ${
-                            summary.videos.length === 1 ? 'Video' : 'Videos'
+                          `${slotSummary.verifiedPhotoCount} ${
+                            slotSummary.verifiedPhotoCount === 1 ? 'Photo' : 'Photos'
+                          } · ${slotSummary.verifiedVideoCount} ${
+                            slotSummary.verifiedVideoCount === 1 ? 'Video' : 'Videos'
                           }`
                         )
                       ) : (
@@ -899,61 +894,53 @@ export function ChronicleChaptersSection({
                       )}
                     </span>
 
-                    {summary.totalMediaCount === 0 && (
-                      <span className="inline-flex items-center gap-1 text-[#D9B668]/85">
-                        <Clock className="h-3 w-3" aria-hidden="true" />
-                        <span>
-                          {language === 'ne' ? 'सिङ्क प्रतीक्षा' : 'Awaiting Drive Sync'}
-                        </span>
+                    {slotSummary.storyArtCount > 0 && (
+                      <span className="tabular-nums text-[#E6CB8E]/90">
+                        {slotSummary.storyArtCount} Story Art
                       </span>
                     )}
                   </div>
 
-                  {previewStrip.length > 0 ? (
-                    <div className="mt-2.5 grid grid-cols-4 gap-1.5">
-                      {previewStrip.map((entry, idx) => (
-                        <div
-                          key={entry.asset.id}
-                          className="relative aspect-[4/3] overflow-hidden border border-[#D9B668]/20 bg-[#0B090A]"
-                        >
-                          {entry.kind === 'photo' ? (
+                  {/* Always 3 filled media cards per chapter */}
+                  <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                    {slotSummary.slots.map((slot, idx) => (
+                      <div
+                        key={slot.slotKey}
+                        className="relative aspect-[4/3] overflow-hidden border border-[#D9B668]/20 bg-[#0B090A]"
+                      >
+                        {slot.kind === 'verified' ? (
+                          slot.entry.mediaKind === 'photo' ? (
                             <DirectPhotoImage
-                              asset={entry.asset}
-                              alt={entry.asset.caption || ch.title}
+                              asset={slot.entry.asset}
+                              memory={slot.entry.memory}
+                              alt={slot.entry.asset.caption || ch.title}
                               compact
                             />
                           ) : (
                             <DirectVideoPoster
-                              asset={entry.asset}
-                              title={entry.asset.caption || ch.title}
+                              asset={slot.entry.asset}
+                              memory={slot.entry.memory}
+                              title={slot.entry.asset.caption || ch.title}
                               language={language}
                               compact
                             />
-                          )}
-                          {idx === previewStrip.length - 1 && overflowCount > 0 && (
-                            <span className="tabular-nums absolute inset-0 flex items-center justify-center bg-[#0B090A]/75 text-xs font-medium text-[#E6CB8E]">
-                              +{overflowCount}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="mt-2.5 flex items-center justify-between border border-[#D9B668]/12 bg-[#0B090A]/65 px-3 py-2 text-[11px] text-[#A8998C]">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Camera className="h-3.5 w-3.5 text-[#D9B668]/60" aria-hidden="true" />
-                        <span>
-                          {language === 'ne'
-                            ? 'कुनै नक्कली तस्बिर छैन'
-                            : 'Original media vault ready'}
-                        </span>
-                      </span>
-                      <ArrowRight
-                        className="h-3.5 w-3.5 text-[#D9B668]/70 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#D9B668]"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  )}
+                          )
+                        ) : (
+                          <StoryArtCard
+                            chapter={slot.chapter}
+                            plateIndex={slot.plateIndex}
+                            language={language}
+                            compact
+                          />
+                        )}
+                        {idx === 2 && overflowCount > 0 && (
+                          <span className="tabular-nums absolute inset-0 flex items-center justify-center bg-[#0B090A]/75 text-xs font-medium text-[#E6CB8E]">
+                            +{overflowCount}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </motion.button>
             );
