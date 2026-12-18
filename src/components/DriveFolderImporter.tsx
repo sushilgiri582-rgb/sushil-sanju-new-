@@ -191,6 +191,20 @@ function isRawCameraFilenameTitle(title: string, fileName: string): boolean {
   return /^(img|vid|dsc|pxl|screenshot|mvimg|whatsapp|mov|mp4|photo|video)[ _-]?\d*/i.test(cleanTitle);
 }
 
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidIsoDate(value?: string): boolean {
+  return Boolean(value && ISO_DATE_REGEX.test(value.trim()));
+}
+
+function getTodayIsoDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function formatDurationMs(ms?: number): string | null {
   if (!ms || ms <= 0) return null;
   const totalSec = Math.round(ms / 1000);
@@ -221,6 +235,9 @@ export function DriveFolderImporter({
   const [reviewItems, setReviewItems] = useState<PersistedDriveReviewItem[]>([]);
   const [reviewEdits, setReviewEdits] = useState<Record<string, ReviewEditState>>({});
   const [selectedReviewIds, setSelectedReviewIds] = useState<Set<string>>(() => new Set());
+  const [reviewKindFilter, setReviewKindFilter] = useState<'all' | 'video' | 'photo'>('all');
+  const [bulkChapterNumber, setBulkChapterNumber] = useState<string>('');
+  const [defaultDateFallback, setDefaultDateFallback] = useState<string>(() => getTodayIsoDate());
   const [bulkPresetId, setBulkPresetId] = useState<string>('');
   const [bulkPublishing, setBulkPublishing] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number } | null>(null);
@@ -419,13 +436,23 @@ export function DriveFolderImporter({
 
   const handlePublishReviewItem = async (item: PersistedDriveReviewItem) => {
     const edit = reviewEdits[item.fileId];
-    if (!edit || !/^\d{4}-\d{2}-\d{2}$/.test(edit.eventDate)) {
+    const resolvedDate =
+      edit && isValidIsoDate(edit.eventDate)
+        ? edit.eventDate.trim()
+        : isValidIsoDate(defaultDateFallback)
+        ? defaultDateFallback.trim()
+        : '';
+    if (!edit || !resolvedDate) {
       setStatusNotice({
         type: 'error',
-        text: `Select the real event date (YYYY-MM-DD) for "${item.fileName}" before publishing.`,
+        text: `Select a real event date or set a Default Date Fallback (YYYY-MM-DD) for "${item.fileName}" before publishing.`,
       });
       return;
     }
+
+    const isVideo = isReviewVideoItem(item);
+    const resolvedChapterStr = edit.chapterNumber || bulkChapterNumber;
+    const resolvedChapter = resolvedChapterStr ? Number(resolvedChapterStr) : undefined;
 
     setPublishingReviewId(item.fileId);
     setStatusNotice(null);
@@ -435,14 +462,14 @@ export function DriveFolderImporter({
         item: {
           fileId: item.fileId,
           fileName: item.fileName,
-          kind: isReviewVideoItem(item) ? 'video' : 'photo',
+          kind: isVideo ? 'video' : 'photo',
           mimeType: item.mimeType,
           sizeBytes: item.sizeBytes,
           folderPath: item.folderPath,
           title: edit.title,
-          eventDate: edit.eventDate,
+          eventDate: resolvedDate,
           category: edit.category,
-          chapterNumber: edit.chapterNumber ? Number(edit.chapterNumber) : undefined,
+          chapterNumber: resolvedChapter,
           location: item.suggestedLocation,
           feelingTag: edit.feelingPreset,
         },
@@ -462,7 +489,7 @@ export function DriveFolderImporter({
           m.file.id === item.fileId
             ? {
                 ...m,
-                overrideDate: edit.eventDate,
+                overrideDate: resolvedDate,
                 overrideTitle: edit.title,
                 match: { ...m.match, alreadyImported: true, needsReview: false },
               }
@@ -474,14 +501,14 @@ export function DriveFolderImporter({
         const updatedReport = await saveDriveSyncReport(ownerUser.uid, {
           ...report,
           totalPhotosImported:
-            report.totalPhotosImported + (item.kind === 'photo' ? 1 : 0),
+            report.totalPhotosImported + (isVideo ? 0 : 1),
           totalVideosImported:
-            report.totalVideosImported + (item.kind === 'video' ? 1 : 0),
+            report.totalVideosImported + (isVideo ? 1 : 0),
           totalImported: report.totalImported + 1,
           newlyImportedPhotos:
-            report.newlyImportedPhotos + (item.kind === 'photo' ? 1 : 0),
+            report.newlyImportedPhotos + (isVideo ? 0 : 1),
           newlyImportedVideos:
-            report.newlyImportedVideos + (item.kind === 'video' ? 1 : 0),
+            report.newlyImportedVideos + (isVideo ? 1 : 0),
           memoriesCreated: report.memoriesCreated + 1,
           needsReviewCount: nextReview.length,
         });
@@ -490,7 +517,9 @@ export function DriveFolderImporter({
 
       setStatusNotice({
         type: 'success',
-        text: `Verified & published "${item.fileName}" (${edit.eventDate}) to the gallery and timeline.`,
+        text: `Verified & published "${item.fileName}" (${resolvedDate}${
+          resolvedChapter ? ` · Ch. ${String(resolvedChapter).padStart(2, '0')}` : ''
+        }) directly to Cloud Firestore.`,
       });
     } catch (err) {
       if (err instanceof DriveAuthExpiredError) {
@@ -557,6 +586,56 @@ export function DriveFolderImporter({
     });
   };
 
+  const applyChapterToItems = (fileIds: string[], chapterValue: string) => {
+    if (fileIds.length === 0) return;
+    setReviewEdits((prev) => {
+      const next = { ...prev };
+      for (const fileId of fileIds) {
+        const item = reviewItems.find((r) => r.fileId === fileId);
+        if (!item) continue;
+        const current = next[fileId] || {
+          title:
+            item.suggestedTitle ||
+            item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          eventDate: '',
+          category: item.suggestedCategory || allCategories[0] || 'Other Memories',
+          chapterNumber: '',
+        };
+        next[fileId] = {
+          ...current,
+          chapterNumber: chapterValue,
+        };
+      }
+      return next;
+    });
+  };
+
+  const applyDefaultDateToItems = (fileIds: string[], dateValue: string) => {
+    if (fileIds.length === 0 || !isValidIsoDate(dateValue)) return;
+    setReviewEdits((prev) => {
+      const next = { ...prev };
+      for (const fileId of fileIds) {
+        const item = reviewItems.find((r) => r.fileId === fileId);
+        if (!item) continue;
+        const current = next[fileId] || {
+          title:
+            item.suggestedTitle ||
+            item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          eventDate: '',
+          category: item.suggestedCategory || allCategories[0] || 'Other Memories',
+          chapterNumber: item.suggestedChapter ? String(item.suggestedChapter) : '',
+        };
+        if (!isValidIsoDate(current.eventDate)) {
+          next[fileId] = {
+            ...current,
+            eventDate: dateValue.trim(),
+          };
+        }
+      }
+      return next;
+    });
+  };
+
   const toggleReviewSelection = (fileId: string) => {
     setSelectedReviewIds((prev) => {
       const next = new Set(prev);
@@ -566,39 +645,83 @@ export function DriveFolderImporter({
     });
   };
 
+  const videoReviewItems = useMemo(
+    () => reviewItems.filter((item) => isReviewVideoItem(item)),
+    [reviewItems]
+  );
+
+  const photoReviewItems = useMemo(
+    () => reviewItems.filter((item) => !isReviewVideoItem(item)),
+    [reviewItems]
+  );
+
+  const filteredReviewItems = useMemo(() => {
+    if (reviewKindFilter === 'video') return videoReviewItems;
+    if (reviewKindFilter === 'photo') return photoReviewItems;
+    return reviewItems;
+  }, [reviewItems, videoReviewItems, photoReviewItems, reviewKindFilter]);
+
   const readyReviewItems = useMemo(
     () =>
       reviewItems.filter((item) =>
-        /^\d{4}-\d{2}-\d{2}$/.test(reviewEdits[item.fileId]?.eventDate || '')
+        isValidIsoDate(reviewEdits[item.fileId]?.eventDate)
       ),
     [reviewItems, reviewEdits]
   );
 
-  const selectedReadyCount = useMemo(
+  const fallbackDateValid = isValidIsoDate(defaultDateFallback);
+
+  const selectedVideoCount = useMemo(
     () =>
       reviewItems.filter(
-        (item) =>
-          selectedReviewIds.has(item.fileId) &&
-          /^\d{4}-\d{2}-\d{2}$/.test(reviewEdits[item.fileId]?.eventDate || '')
+        (item) => selectedReviewIds.has(item.fileId) && isReviewVideoItem(item)
       ).length,
-    [reviewItems, reviewEdits, selectedReviewIds]
+    [reviewItems, selectedReviewIds]
   );
 
-  const handlePublishSelected = async () => {
+  const selectedReadyCount = useMemo(
+    () =>
+      reviewItems.filter((item) => {
+        if (!selectedReviewIds.has(item.fileId)) return false;
+        const itemDate = reviewEdits[item.fileId]?.eventDate;
+        return isValidIsoDate(itemDate) || fallbackDateValid;
+      }).length,
+    [reviewItems, reviewEdits, selectedReviewIds, fallbackDateValid]
+  );
+
+  const allVideosSelected =
+    videoReviewItems.length > 0 &&
+    videoReviewItems.every((item) => selectedReviewIds.has(item.fileId));
+
+  const toggleSelectAllVideos = () => {
+    if (videoReviewItems.length === 0) return;
+    setSelectedReviewIds((prev) => {
+      const next = new Set(prev);
+      if (allVideosSelected) {
+        for (const v of videoReviewItems) next.delete(v.fileId);
+      } else {
+        for (const v of videoReviewItems) next.add(v.fileId);
+      }
+      return next;
+    });
+  };
+
+  const handlePublishSelectedToChapters = async () => {
     const selectedItems = reviewItems.filter((item) =>
       selectedReviewIds.has(item.fileId)
     );
     if (selectedItems.length === 0) return;
 
-    const readyToPublish = selectedItems.filter((item) =>
-      /^\d{4}-\d{2}-\d{2}$/.test(reviewEdits[item.fileId]?.eventDate || '')
-    );
+    const readyToPublish = selectedItems.filter((item) => {
+      const itemDate = reviewEdits[item.fileId]?.eventDate;
+      return isValidIsoDate(itemDate) || fallbackDateValid;
+    });
     const missingDateCount = selectedItems.length - readyToPublish.length;
 
     if (readyToPublish.length === 0) {
       setStatusNotice({
         type: 'error',
-        text: 'Select a valid event date (YYYY-MM-DD) on at least one checked item before running Publish Selected.',
+        text: 'Set a valid Default Date Fallback (YYYY-MM-DD) or an event date on at least one checked item before running Publish Selected to Chapters.',
       });
       return;
     }
@@ -616,7 +739,22 @@ export function DriveFolderImporter({
     try {
       for (let idx = 0; idx < readyToPublish.length; idx++) {
         const item = readyToPublish[idx];
-        const edit = reviewEdits[item.fileId];
+        const edit = reviewEdits[item.fileId] || {
+          title:
+            item.suggestedTitle ||
+            item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          eventDate: '',
+          category: item.suggestedCategory || allCategories[0] || 'Other Memories',
+          chapterNumber: item.suggestedChapter ? String(item.suggestedChapter) : '',
+        };
+        const resolvedDate = isValidIsoDate(edit.eventDate)
+          ? edit.eventDate.trim()
+          : defaultDateFallback.trim();
+        const resolvedChapterStr = edit.chapterNumber || bulkChapterNumber;
+        const resolvedChapter = resolvedChapterStr
+          ? Number(resolvedChapterStr)
+          : undefined;
+
         setBulkProgress({ current: idx + 1, total: readyToPublish.length });
 
         const kind = isReviewVideoItem(item) ? 'video' : 'photo';
@@ -631,11 +769,9 @@ export function DriveFolderImporter({
               sizeBytes: item.sizeBytes,
               folderPath: item.folderPath,
               title: edit.title,
-              eventDate: edit.eventDate,
+              eventDate: resolvedDate,
               category: edit.category,
-              chapterNumber: edit.chapterNumber
-                ? Number(edit.chapterNumber)
-                : undefined,
+              chapterNumber: resolvedChapter,
               location: item.suggestedLocation,
               feelingTag: edit.feelingPreset,
             },
@@ -643,7 +779,7 @@ export function DriveFolderImporter({
           });
           publishedIds.add(item.fileId);
           publishedDetails.set(item.fileId, {
-            eventDate: edit.eventDate,
+            eventDate: resolvedDate,
             title: edit.title,
           });
           if (kind === 'video') publishedVideos += 1;
@@ -704,7 +840,7 @@ export function DriveFolderImporter({
             : '';
         setStatusNotice({
           type: 'success',
-          text: `Published ${publishedIds.size} selected item(s) (${publishedPhotos} photos, ${publishedVideos} videos) directly to Cloud Firestore.${remainderNote}`,
+          text: `Published ${publishedIds.size} selected item(s) (${publishedPhotos} photos, ${publishedVideos} videos) to Cloud Firestore with Drive preview URLs — now live in the Videos tab and Chapter media strips.${remainderNote}`,
         });
       }
     } finally {
@@ -1119,96 +1255,193 @@ export function DriveFolderImporter({
             reviewItems.length > 0 ? (
               <div className="space-y-4">
                 <p className="text-xs leading-relaxed text-amber-200/90">
-                  These files had missing capture dates in EXIF, filename, or subfolder names (or encountered a sync note), so they were safely held out of the public timeline instead of guessing dates. Preview videos directly, pick a Quick Fill Feeling & Chapter preset, set the real date, and publish individually or in bulk.
+                  These files had missing capture dates in EXIF, filename, or subfolder names (or encountered a sync note). Check multiple videos or photos, choose a bulk chapter (Ch. 01–Ch. 23) and Default Date Fallback if needed, and click Publish Selected to Chapters to make them live in the Videos tab and Chapter media strips.
                 </p>
 
-                {/* Bulk Selection & Publish Selected Toolbar */}
-                <div className="flex flex-col gap-3 border border-[#D9B668]/25 bg-[#0B090A] p-3.5 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (selectedReviewIds.size === reviewItems.length) {
-                          setSelectedReviewIds(new Set());
-                        } else {
-                          setSelectedReviewIds(new Set(reviewItems.map((r) => r.fileId)));
-                        }
-                      }}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 border border-[#D9B668]/30 px-3 text-[#DFD5C3] transition-colors hover:border-[#D9B668] hover:text-[#F6F1E7]"
-                    >
-                      {selectedReviewIds.size === reviewItems.length ? (
-                        <CheckSquare className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
-                      ) : (
-                        <Square className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                {/* Bulk Selection, Chapter Assignment, Default Date Fallback & Publish Selected to Chapters */}
+                <div className="space-y-3 border border-[#D9B668]/25 bg-[#0B090A] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9B668]/15 pb-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedReviewIds.size === reviewItems.length) {
+                            setSelectedReviewIds(new Set());
+                          } else {
+                            setSelectedReviewIds(new Set(reviewItems.map((r) => r.fileId)));
+                          }
+                        }}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 border border-[#D9B668]/30 px-3 text-[#DFD5C3] transition-colors hover:border-[#D9B668] hover:text-[#F6F1E7]"
+                      >
+                        {selectedReviewIds.size === reviewItems.length ? (
+                          <CheckSquare className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                        ) : (
+                          <Square className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                        )}
+                        <span>
+                          {selectedReviewIds.size === reviewItems.length
+                            ? 'Unselect All'
+                            : `Select All (${reviewItems.length})`}
+                        </span>
+                      </button>
+
+                      {videoReviewItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllVideos}
+                          className={`inline-flex min-h-[34px] items-center gap-1.5 border px-3 transition-colors ${
+                            allVideosSelected
+                              ? 'border-[#D9B668] bg-[#D9B668]/15 text-[#E6CB8E]'
+                              : 'border-[#D9B668]/35 text-[#E6CB8E] hover:border-[#D9B668]'
+                          }`}
+                        >
+                          <Film className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                          <span>
+                            {allVideosSelected
+                              ? `Unselect Videos (${videoReviewItems.length})`
+                              : `Select Videos (${videoReviewItems.length})`}
+                          </span>
+                        </button>
                       )}
-                      <span>
-                        {selectedReviewIds.size === reviewItems.length
-                          ? 'Unselect All'
-                          : `Select All (${reviewItems.length})`}
+
+                      {readyReviewItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedReviewIds(
+                              new Set(readyReviewItems.map((r) => r.fileId))
+                            )
+                          }
+                          className="inline-flex min-h-[34px] items-center border border-[#D9B668]/25 px-3 text-[#E6CB8E] transition-colors hover:border-[#D9B668]"
+                        >
+                          Select Dated ({readyReviewItems.length})
+                        </button>
+                      )}
+
+                      {selectedReviewIds.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReviewIds(new Set())}
+                          className="min-h-[34px] px-2 text-[#A8998C] hover:text-[#F6F1E7]"
+                        >
+                          Clear
+                        </button>
+                      )}
+
+                      <span className="tabular-nums text-[11px] text-[#A8998C]">
+                        {selectedReviewIds.size} selected
+                        {selectedReviewIds.size > 0
+                          ? ` (${selectedVideoCount} video${selectedVideoCount === 1 ? '' : 's'} · ${selectedReadyCount} ready)`
+                          : ''}
                       </span>
-                    </button>
+                    </div>
 
-                    {readyReviewItems.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedReviewIds(
-                            new Set(readyReviewItems.map((r) => r.fileId))
-                          )
-                        }
-                        className="inline-flex min-h-[34px] items-center border border-[#D9B668]/25 px-3 text-[#E6CB8E] transition-colors hover:border-[#D9B668]"
-                      >
-                        Select Dated ({readyReviewItems.length})
-                      </button>
-                    )}
-
-                    {selectedReviewIds.size > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedReviewIds(new Set())}
-                        className="min-h-[34px] px-2 text-[#A8998C] hover:text-[#F6F1E7]"
-                      >
-                        Clear
-                      </button>
-                    )}
-
-                    <span className="tabular-nums text-[11px] text-[#A8998C]">
-                      {selectedReviewIds.size} selected
-                      {selectedReviewIds.size > 0
-                        ? ` (${selectedReadyCount} with date)`
-                        : ''}
-                    </span>
+                    {/* Filter Needs Review queue by All / Videos / Photos */}
+                    <div className="flex items-center gap-1 text-[11px]">
+                      {(
+                        [
+                          { id: 'all', label: `All (${reviewItems.length})` },
+                          { id: 'video', label: `Videos (${videoReviewItems.length})` },
+                          { id: 'photo', label: `Photos (${photoReviewItems.length})` },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setReviewKindFilter(tab.id)}
+                          className={`min-h-[30px] border px-2.5 transition-colors ${
+                            reviewKindFilter === tab.id
+                              ? 'border-[#D9B668] bg-[#D9B668]/20 font-medium text-[#E6CB8E]'
+                              : 'border-[#D9B668]/20 text-[#A8998C] hover:border-[#D9B668]/45 hover:text-[#DFD5C3]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1.5">
+                  <div className="flex flex-col gap-2.5 xl:flex-row xl:flex-wrap xl:items-center xl:justify-between">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {/* Bulk Chapter Selector (Ch. 01–Ch. 23) */}
                       <select
-                        value={bulkPresetId}
-                        onChange={(e) => setBulkPresetId(e.target.value)}
-                        aria-label="Bulk Quick Fill Feeling and Chapter preset"
-                        className="min-h-[34px] border border-[#D9B668]/25 bg-[#140C0E] px-2.5 text-xs text-[#DFD5C3] focus:border-[#D9B668] focus:outline-none"
+                        value={bulkChapterNumber}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setBulkChapterNumber(val);
+                          if (val && selectedReviewIds.size > 0) {
+                            applyChapterToItems(Array.from(selectedReviewIds), val);
+                          }
+                        }}
+                        aria-label="Bulk Chapter selector Ch. 01 to Ch. 23"
+                        className="min-h-[36px] max-w-[260px] border border-[#D9B668]/35 bg-[#140C0E] px-2.5 text-xs text-[#E6CB8E] focus:border-[#D9B668] focus:outline-none"
                       >
-                        <option value="">Quick Fill Feeling &amp; Chapter...</option>
-                        {FEELING_CHAPTER_PRESETS.map((preset) => (
-                          <option key={preset.id} value={preset.id}>
-                            {preset.label} · Ch. {String(preset.chapterNumber).padStart(2, '0')}
+                        <option value="">Bulk Chapter (Ch. 01–Ch. 23)...</option>
+                        {BOOK_CHAPTERS.map((ch) => (
+                          <option key={ch.number} value={ch.number}>
+                            Ch. {String(ch.number).padStart(2, '0')} · {ch.title}
                           </option>
                         ))}
                       </select>
-                      <button
-                        type="button"
-                        disabled={!bulkPresetId || selectedReviewIds.size === 0 || bulkPublishing}
-                        onClick={() =>
-                          applyFeelingPresetToItems(
-                            Array.from(selectedReviewIds),
-                            bulkPresetId
-                          )
-                        }
-                        className="inline-flex min-h-[34px] items-center gap-1.5 border border-[#D9B668]/35 bg-[#3B0D18]/70 px-3 text-xs text-[#E6CB8E] transition-colors hover:border-[#D9B668] disabled:opacity-40"
-                      >
-                        <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Apply to Selected</span>
-                      </button>
+
+                      {/* Default Date Fallback */}
+                      <label className="inline-flex min-h-[36px] items-center gap-2 border border-[#D9B668]/25 bg-[#140C0E] px-2.5 text-[11px] text-[#DFD5C3]">
+                        <span className="text-[#A8998C]">Default Date Fallback:</span>
+                        <input
+                          type="date"
+                          value={defaultDateFallback}
+                          onChange={(e) => setDefaultDateFallback(e.target.value)}
+                          aria-label="Default Date Fallback"
+                          className="tabular-nums bg-transparent text-xs text-[#F6F1E7] focus:outline-none"
+                        />
+                      </label>
+
+                      {fallbackDateValid && selectedReviewIds.size > 0 && (
+                        <button
+                          type="button"
+                          disabled={bulkPublishing}
+                          onClick={() =>
+                            applyDefaultDateToItems(
+                              Array.from(selectedReviewIds),
+                              defaultDateFallback
+                            )
+                          }
+                          className="min-h-[36px] border border-[#D9B668]/25 px-2.5 text-[11px] text-[#DFD5C3] transition-colors hover:border-[#D9B668] hover:text-[#F6F1E7] disabled:opacity-40"
+                        >
+                          Fill Dates on Selected
+                        </button>
+                      )}
+
+                      {/* Quick Fill Feeling & Chapter Preset */}
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={bulkPresetId}
+                          onChange={(e) => setBulkPresetId(e.target.value)}
+                          aria-label="Bulk Quick Fill Feeling and Chapter preset"
+                          className="min-h-[36px] border border-[#D9B668]/25 bg-[#140C0E] px-2.5 text-xs text-[#DFD5C3] focus:border-[#D9B668] focus:outline-none"
+                        >
+                          <option value="">Quick Fill Feeling &amp; Chapter...</option>
+                          {FEELING_CHAPTER_PRESETS.map((preset) => (
+                            <option key={preset.id} value={preset.id}>
+                              {preset.label} · Ch. {String(preset.chapterNumber).padStart(2, '0')}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!bulkPresetId || selectedReviewIds.size === 0 || bulkPublishing}
+                          onClick={() =>
+                            applyFeelingPresetToItems(
+                              Array.from(selectedReviewIds),
+                              bulkPresetId
+                            )
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1.5 border border-[#D9B668]/35 bg-[#3B0D18]/70 px-3 text-xs text-[#E6CB8E] transition-colors hover:border-[#D9B668] disabled:opacity-40"
+                        >
+                          <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Apply</span>
+                        </button>
+                      </div>
                     </div>
 
                     <button
@@ -1216,10 +1449,11 @@ export function DriveFolderImporter({
                       disabled={
                         bulkPublishing ||
                         publishingReviewId !== null ||
-                        selectedReviewIds.size === 0
+                        selectedReviewIds.size === 0 ||
+                        selectedReadyCount === 0
                       }
-                      onClick={() => void handlePublishSelected()}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 bg-[#D9B668] px-4 text-xs font-semibold text-[#0B090A] transition-colors hover:bg-[#E6CB8E] disabled:opacity-45"
+                      onClick={() => void handlePublishSelectedToChapters()}
+                      className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 bg-[#D9B668] px-4 text-xs font-semibold text-[#0B090A] transition-colors hover:bg-[#E6CB8E] disabled:opacity-45"
                     >
                       {bulkPublishing ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1229,9 +1463,9 @@ export function DriveFolderImporter({
                       <span>
                         {bulkProgress
                           ? `Publishing ${bulkProgress.current}/${bulkProgress.total}...`
-                          : `Publish Selected${
+                          : `Publish Selected to Chapters${
                               selectedReviewIds.size > 0
-                                ? ` (${selectedReadyCount}/${selectedReviewIds.size})`
+                                ? ` (${selectedReadyCount})`
                                 : ''
                             }`}
                       </span>
@@ -1239,8 +1473,9 @@ export function DriveFolderImporter({
                   </div>
                 </div>
 
+                {filteredReviewItems.length > 0 ? (
                 <div className="grid max-h-[680px] gap-4 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-                  {reviewItems.map((item) => {
+                  {filteredReviewItems.map((item) => {
                     const isVideo = isReviewVideoItem(item);
                     const isSelected = selectedReviewIds.has(item.fileId);
                     const edit = reviewEdits[item.fileId] || {
@@ -1252,6 +1487,9 @@ export function DriveFolderImporter({
                         : '',
                     };
                     const isPublishing = publishingReviewId === item.fileId;
+                    const effectiveChapterDisplay = edit.chapterNumber || bulkChapterNumber;
+                    const canPublishSingle =
+                      isValidIsoDate(edit.eventDate) || fallbackDateValid;
 
                     return (
                       <div
@@ -1399,7 +1637,11 @@ export function DriveFolderImporter({
                                 }))
                               }
                               aria-label={`Confirmed date for ${item.fileName}`}
-                              className="tabular-nums min-h-[32px] border border-amber-400/50 bg-[#140C0E] px-2 text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
+                              className={`tabular-nums min-h-[32px] border bg-[#140C0E] px-2 text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none ${
+                                isValidIsoDate(edit.eventDate)
+                                  ? 'border-[#D9B668]/45'
+                                  : 'border-amber-400/50'
+                              }`}
                             />
                             <select
                               value={edit.category}
@@ -1420,8 +1662,14 @@ export function DriveFolderImporter({
                             </select>
                           </div>
 
+                          {!isValidIsoDate(edit.eventDate) && fallbackDateValid && (
+                            <p className="tabular-nums text-[10px] text-[#A8998C]">
+                              Fallback date on publish: {defaultDateFallback}
+                            </p>
+                          )}
+
                           <select
-                            value={edit.chapterNumber}
+                            value={effectiveChapterDisplay}
                             onChange={(e) =>
                               setReviewEdits((prev) => ({
                                 ...prev,
@@ -1446,7 +1694,7 @@ export function DriveFolderImporter({
                         <div className="mt-3 flex gap-2">
                           <button
                             type="button"
-                            disabled={bulkPublishing || isPublishing || !edit.eventDate}
+                            disabled={bulkPublishing || isPublishing || !canPublishSingle}
                             onClick={() => void handlePublishReviewItem(item)}
                             className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 bg-[#D9B668] px-3 text-[11px] font-semibold text-[#0B090A] transition-colors hover:bg-[#E6CB8E] disabled:opacity-45"
                           >
@@ -1472,6 +1720,11 @@ export function DriveFolderImporter({
                     );
                   })}
                 </div>
+                ) : (
+                  <p className="border border-dashed border-[#D9B668]/20 p-6 text-center text-xs text-[#A8998C]">
+                    No {reviewKindFilter === 'video' ? 'videos' : 'photos'} in Needs Review right now.
+                  </p>
+                )}
               </div>
             ) : (
               <p className="border border-dashed border-[#D9B668]/20 p-6 text-center text-xs text-[#A8998C]">

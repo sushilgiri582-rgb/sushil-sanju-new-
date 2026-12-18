@@ -746,6 +746,14 @@ export async function resolveAndPublishDriveReviewItem(params: {
     tags.push(`feeling:${item.feelingTag.trim().slice(0, 40)}`);
   }
 
+  const normalizedChapter =
+    typeof item.chapterNumber === 'number' &&
+    Number.isInteger(item.chapterNumber) &&
+    item.chapterNumber >= 1 &&
+    item.chapterNumber <= 23
+      ? item.chapterNumber
+      : undefined;
+
   await onSaveMemory({
     memoryId,
     isEdit: false,
@@ -758,7 +766,7 @@ export async function resolveAndPublishDriveReviewItem(params: {
     videos,
     tags,
     status: 'published',
-    chapterNumber: item.chapterNumber,
+    chapterNumber: normalizedChapter,
   });
 
   const verified = await verifyPublishedMemoryInFirestore(
