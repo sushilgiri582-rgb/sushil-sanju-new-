@@ -51,8 +51,8 @@ const PAGE_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 function isPrivateAdminLocation(): boolean {
   if (typeof window === 'undefined') return false;
-  const path = window.location.pathname.replace(/\/+$/, '');
-  const hash = window.location.hash.replace(/\/+$/, '');
+  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
   return (
     path === '/admin' ||
     path === '/my-memories' ||
@@ -347,6 +347,7 @@ export default function App() {
         activePage={activePage}
         activeChapterNumber={activeChapterNumber}
         language={language}
+        publishedMemories={publishedMemories}
         onClose={() => setDrawerOpen(false)}
         onNavigate={navigateTo}
         onSelectChapter={selectChapter}
@@ -396,6 +397,7 @@ export default function App() {
               {activePage === 'home' && (
                 <HomeView
                   language={language}
+                  activeChapterNumber={activeChapterNumber}
                   publishedMemories={publishedMemories}
                   onNavigate={navigateTo}
                   onSelectChapter={selectChapter}
@@ -411,6 +413,7 @@ export default function App() {
                   publishedMemories={publishedMemories}
                   onSelectChapter={selectChapter}
                   onNavigate={navigateTo}
+                  onToggleLanguage={setLanguage}
                 />
               )}
 

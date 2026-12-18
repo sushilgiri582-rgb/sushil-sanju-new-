@@ -1,6 +1,25 @@
-import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, BookOpen, Calendar, FileText, MapPin } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Calendar,
+  Camera,
+  Clock,
+  Feather,
+  FileText,
+  Film,
+  Images,
+  Loader2,
+  MapPin,
+  RefreshCw,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
+import {
+  getChapterMediaSummary,
+  getChapterMoodLabel,
+} from '../components/ChronicleChaptersSection';
 import { BOOK_CHAPTERS, STORY_INVENTORY } from '../data/chapters';
 import { COPY } from '../data/i18n';
 import { smoothScrollToTop } from '../hooks/useLenisScroll';
@@ -12,6 +31,7 @@ interface OurStoryViewProps {
   publishedMemories: MemoryRecord[];
   onSelectChapter: (chapterNumber: number) => void;
   onNavigate: (page: PageId) => void;
+  onToggleLanguage: (lang: Language) => void;
 }
 
 const STORY_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -22,6 +42,7 @@ export function OurStoryView({
   publishedMemories,
   onSelectChapter,
   onNavigate,
+  onToggleLanguage,
 }: OurStoryViewProps) {
   const t = COPY[language];
   const prefersReducedMotion = useReducedMotion();
@@ -31,9 +52,8 @@ export function OurStoryView({
   const prevChapter = BOOK_CHAPTERS.find((c) => c.number === chapter.number - 1);
   const nextChapter = BOOK_CHAPTERS.find((c) => c.number === chapter.number + 1);
 
-  const linkedMemories = publishedMemories.filter(
-    (m) => m.chapterNumber === chapter.number
-  );
+  const chapterMedia = getChapterMediaSummary(chapter.number, publishedMemories);
+  const linkedMemories = chapterMedia.memories;
   const linkedInventory = STORY_INVENTORY.filter(
     (item) => item.proposedChapterNumber === chapter.number
   );
@@ -42,6 +62,77 @@ export function OurStoryView({
     language === 'ne' && chapter.paragraphsNe?.length
       ? chapter.paragraphsNe
       : chapter.paragraphs;
+
+  const progressPercent = Math.round((chapter.number / BOOK_CHAPTERS.length) * 100);
+  const moodLabel = getChapterMoodLabel(chapter.number, language);
+
+  const [poeticNote, setPoeticNote] = useState<{
+    chapter: number;
+    language: Language;
+    text: string;
+    mode: 'poetic' | 'remix';
+  } | null>(null);
+  const [poeticLoading, setPoeticLoading] = useState<'poetic' | 'remix' | null>(null);
+  const [poeticError, setPoeticError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPoeticError(null);
+  }, [chapter.number, language]);
+
+  const handleGeneratePoetic = async (mode: 'poetic' | 'remix') => {
+    setPoeticLoading(mode);
+    setPoeticError(null);
+    try {
+      const res = await fetch('/api/chapters/poetic-line', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chapterNumber: chapter.number,
+          title: chapter.title,
+          titleNe: chapter.titleNe,
+          era: chapter.era,
+          nepaliExpression: chapter.nepaliExpression ?? '',
+          language,
+          mode,
+        }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          language === 'ne'
+            ? 'यस होस्टिङ वातावरणमा काव्यात्मक सेवा उपलब्ध छैन।'
+            : 'Poetic line endpoint is unavailable on this static host.'
+        );
+      }
+      const data = (await res.json()) as { line?: string; error?: string };
+      if (!res.ok || !data.line) {
+        throw new Error(data.error || 'Unable to generate poetic reflection.');
+      }
+      setPoeticNote({
+        chapter: chapter.number,
+        language,
+        text: data.line,
+        mode,
+      });
+    } catch (err) {
+      setPoeticError(
+        err instanceof Error ? err.message : 'Unable to generate poetic reflection.'
+      );
+    } finally {
+      setPoeticLoading(null);
+    }
+  };
+
+  const jumpToChapterMedia = () => {
+    if (linkedMemories.length > 0 && typeof document !== 'undefined') {
+      const el = document.getElementById('chapter-linked-media');
+      if (el) {
+        el.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+        return;
+      }
+    }
+    onNavigate('our-memories');
+  };
 
   return (
     <div className="relative text-[#1D1214]">
@@ -61,8 +152,9 @@ export function OurStoryView({
           className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(circle_at_85%_15%,rgba(82,19,34,0.08),transparent_55%)]"
         />
 
-        <div className="relative z-10 mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-20">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="relative z-10 mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
+          {/* Top Reader Utility Row: Chapter Counter + Bilingual Switcher + Quick Links */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1D1214]/12 pb-5">
             <p className="text-xs font-medium tracking-[0.26em] text-[#521322] uppercase">
               {language === 'ne' ? 'अध्याय' : 'Chapter'}{' '}
               <span className="tabular-nums">
@@ -70,22 +162,71 @@ export function OurStoryView({
               </span>{' '}
               · {chapter.era}
             </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('our-journey')}
-              className="text-xs font-medium tracking-wider text-[#521322] underline decoration-[#521322]/40 underline-offset-4 transition-colors hover:text-[#1D1214]"
-            >
-              {language === 'ne' ? 'समयरेखामा हेर्नुहोस्' : 'View Master Timeline'}
-            </button>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div
+                role="group"
+                aria-label={t.languageLabel}
+                className="inline-flex border border-[#521322]/25 bg-[#FFFFFF]/80 p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onToggleLanguage('en')}
+                  className={`min-h-[34px] px-3 text-xs font-medium transition-colors ${
+                    language === 'en'
+                      ? 'bg-[#521322] text-[#F6F1E7]'
+                      : 'text-[#5B484B] hover:text-[#1D1214]'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleLanguage('ne')}
+                  className={`font-nepali min-h-[34px] px-3 text-xs font-medium transition-colors ${
+                    language === 'ne'
+                      ? 'bg-[#521322] text-[#F6F1E7]'
+                      : 'text-[#5B484B] hover:text-[#1D1214]'
+                  }`}
+                >
+                  नेपाली
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={jumpToChapterMedia}
+                className="inline-flex min-h-[36px] items-center gap-1.5 border border-[#521322]/25 bg-[#FFFFFF]/70 px-3 text-xs font-medium text-[#521322] transition-colors hover:border-[#521322] hover:bg-[#FFFFFF]"
+              >
+                <Images className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="tabular-nums">
+                  {chapterMedia.totalMediaCount > 0
+                    ? language === 'ne'
+                      ? `सम्बन्धित सम्झना (${chapterMedia.totalMediaCount})`
+                      : `Related Memories (${chapterMedia.totalMediaCount})`
+                    : language === 'ne'
+                    ? 'ग्यालरी हेर्नुहोस्'
+                    : 'Related Memories'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('our-journey')}
+                className="text-xs font-medium tracking-wider text-[#521322] underline decoration-[#521322]/40 underline-offset-4 transition-colors hover:text-[#1D1214]"
+              >
+                {language === 'ne' ? 'समयरेखा' : 'Timeline'}
+              </button>
+            </div>
           </div>
 
           <motion.div
             key={`hdr-${chapter.number}-${language}`}
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: STORY_EASE }}
+            transition={{ duration: 0.5, ease: STORY_EASE }}
           >
-            <h1 className="font-display text-balance mt-5 max-w-4xl text-4xl leading-[1.1] font-medium text-[#1D1214] sm:text-5xl lg:text-6xl">
+            <h1 className="font-display text-balance mt-6 max-w-4xl text-4xl leading-[1.1] font-medium text-[#1D1214] sm:text-5xl lg:text-6xl">
               {language === 'ne' ? chapter.titleNe : chapter.title}
             </h1>
 
@@ -94,82 +235,339 @@ export function OurStoryView({
             </p>
           </motion.div>
 
-          {(chapter.dateDisplay || chapter.location || chapter.sourceReference) && (
-            <div className="mt-7 flex flex-wrap items-center gap-5 border-t border-[#1D1214]/12 pt-5 text-xs text-[#5B484B]">
-              {chapter.dateDisplay && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-[#521322]" aria-hidden="true" />
-                  <span>{chapter.dateDisplay}</span>
-                </span>
+          {/* Verified Metadata, Mood/Era & Media Count Row (Zero Pills) */}
+          <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-[#1D1214]/12 pt-5 text-xs text-[#5B484B]">
+            <span className="font-medium text-[#521322]">
+              {moodLabel}
+            </span>
+            {chapter.dateDisplay && (
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-[#521322]" aria-hidden="true" />
+                <span>{chapter.dateDisplay}</span>
+              </span>
+            )}
+            {chapter.location && (
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-[#521322]" aria-hidden="true" />
+                <span>{chapter.location}</span>
+              </span>
+            )}
+            {chapter.sourceReference && (
+              <span className="inline-flex items-center gap-1.5">
+                <FileText className="h-3.5 w-3.5 text-[#521322]" aria-hidden="true" />
+                <span>{chapter.sourceReference}</span>
+              </span>
+            )}
+            <span className="tabular-nums inline-flex items-center gap-1.5 text-[#521322]">
+              {chapterMedia.totalMediaCount > 0 ? (
+                <>
+                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {language === 'ne'
+                      ? `${chapterMedia.photos.length} तस्बिर · ${chapterMedia.videos.length} भिडियो`
+                      : `${chapterMedia.photos.length} ${
+                          chapterMedia.photos.length === 1 ? 'Photo' : 'Photos'
+                        } · ${chapterMedia.videos.length} ${
+                          chapterMedia.videos.length === 1 ? 'Video' : 'Videos'
+                        }`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {language === 'ne'
+                      ? '० प्रमाणित मिडिया · ड्राइभ सिङ्क प्रतीक्षा'
+                      : '0 Verified Media · Awaiting Drive Sync'}
+                  </span>
+                </>
               )}
-              {chapter.location && (
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5 text-[#521322]" aria-hidden="true" />
-                  <span>{chapter.location}</span>
-                </span>
-              )}
-              {chapter.sourceReference && (
-                <span className="inline-flex items-center gap-1.5">
-                  <FileText className="h-3.5 w-3.5 text-[#521322]" aria-hidden="true" />
-                  <span>{chapter.sourceReference}</span>
-                </span>
-              )}
+            </span>
+          </div>
+
+          {/* Reader Toolbar: Previous / Chapter Jump Selector / Next + Progress Bar */}
+          <div className="mt-6 flex flex-col gap-3 border border-[#1D1214]/15 bg-[#FFFFFF]/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!prevChapter}
+                onClick={() => {
+                  if (!prevChapter) return;
+                  onSelectChapter(prevChapter.number);
+                  smoothScrollToTop(prefersReducedMotion ?? false);
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#1D1214]/15 bg-[#F5EFE4] px-3 text-xs font-medium text-[#1D1214] transition-colors hover:border-[#521322] disabled:opacity-40"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{language === 'ne' ? 'अघिल्लो' : 'Previous'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!nextChapter}
+                onClick={() => {
+                  if (!nextChapter) return;
+                  onSelectChapter(nextChapter.number);
+                  smoothScrollToTop(prefersReducedMotion ?? false);
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#1D1214]/15 bg-[#F5EFE4] px-3 text-xs font-medium text-[#1D1214] transition-colors hover:border-[#521322] disabled:opacity-40"
+              >
+                <span>{language === 'ne' ? 'अर्को' : 'Next'}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </div>
-          )}
+
+            <div className="flex flex-1 items-center gap-2 sm:max-w-md">
+              <label
+                htmlFor="chapter-jump-select"
+                className="shrink-0 text-[11px] font-medium tracking-wider text-[#5B484B] uppercase"
+              >
+                {language === 'ne' ? 'अध्याय छान्नुहोस्' : 'Jump to'}
+              </label>
+              <select
+                id="chapter-jump-select"
+                value={chapter.number}
+                onChange={(e) => {
+                  onSelectChapter(Number(e.target.value));
+                  smoothScrollToTop(prefersReducedMotion ?? false);
+                }}
+                className="min-h-[38px] w-full border border-[#1D1214]/20 bg-[#FFFFFF] px-2.5 text-xs text-[#1D1214] focus:border-[#521322] focus:outline-none"
+              >
+                {BOOK_CHAPTERS.map((ch) => {
+                  const summary = getChapterMediaSummary(ch.number, publishedMemories);
+                  const suffix =
+                    summary.totalMediaCount > 0 ? ` (${summary.totalMediaCount})` : '';
+                  return (
+                    <option key={ch.number} value={ch.number}>
+                      {String(ch.number).padStart(2, '0')} ·{' '}
+                      {language === 'ne' ? ch.titleNe : ch.title}
+                      {suffix}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          </div>
+
+          <div
+            role="progressbar"
+            aria-valuenow={chapter.number}
+            aria-valuemin={1}
+            aria-valuemax={BOOK_CHAPTERS.length}
+            aria-label="Book chapter progress"
+            className="mt-3 h-1 w-full overflow-hidden bg-[#1D1214]/12"
+          >
+            <div
+              className="h-full bg-[#521322] transition-all duration-300"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
         </div>
       </section>
 
       {/* Asymmetric Reading Canvas (70% Manuscript / 30% Chapter Index Sidebar) */}
       <section className="relative z-10 mx-auto grid max-w-6xl gap-12 px-5 py-14 sm:px-8 lg:grid-cols-12 lg:py-20">
-        <motion.article
-          key={chapter.number}
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, ease: STORY_EASE }}
-          className="lg:col-span-8"
-        >
-          {chapter.nepaliExpression && (
-            <blockquote className="mb-10 max-w-prose border-y border-[#521322]/25 py-6 text-center">
-              <p className="font-nepali text-lg leading-relaxed italic text-[#521322]">
-                “{chapter.nepaliExpression}”
-              </p>
-            </blockquote>
-          )}
-
-          {paragraphs.length > 0 ? (
-            <div className="max-w-prose space-y-6 text-base leading-[1.9] text-[#1D1214] sm:text-[17px]">
-              {paragraphs.map((para, idx) => (
-                <CinemaReveal key={`${chapter.number}-${idx}`} delay={Math.min(idx * 0.04, 0.2)} y={12}>
-                  <p
-                    className={
-                      idx === 0
-                        ? 'first-letter:font-display first-letter:float-left first-letter:mr-3.5 first-letter:mt-1 first-letter:text-5xl first-letter:leading-none first-letter:font-medium first-letter:text-[#521322]'
-                        : ''
-                    }
-                  >
-                    {para}
+        <div className="lg:col-span-8">
+          <AnimatePresence mode="wait">
+            <motion.article
+              key={`${chapter.number}-${language}`}
+              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
+              transition={{ duration: 0.38, ease: STORY_EASE }}
+            >
+              {chapter.nepaliExpression && (
+                <motion.blockquote
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, delay: 0.06, ease: STORY_EASE }}
+                  className="mb-10 max-w-prose border-y border-[#521322]/25 py-6 text-center"
+                >
+                  <p className="font-nepali text-lg leading-relaxed italic text-[#521322]">
+                    “{chapter.nepaliExpression}”
                   </p>
-                </CinemaReveal>
-              ))}
-            </div>
-          ) : (
-            <div className="max-w-prose border border-[#1D1214]/15 bg-[#FFFFFF]/65 p-8 sm:p-10">
-              <div className="flex items-center gap-3 text-[#521322]">
-                <FileText className="h-5 w-5" aria-hidden="true" />
-                <span className="text-xs font-medium tracking-[0.2em] uppercase">
-                  {t.awaitingManuscriptBadge}
-                </span>
+                </motion.blockquote>
+              )}
+
+              {paragraphs.length > 0 ? (
+                <div className="max-w-prose space-y-6 text-base leading-[1.9] text-[#1D1214] sm:text-[17px]">
+                  {paragraphs.map((para, idx) => (
+                    <motion.p
+                      key={`${chapter.number}-${language}-${idx}`}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{
+                        duration: 0.48,
+                        delay: prefersReducedMotion ? 0 : 0.1 + idx * 0.08,
+                        ease: STORY_EASE,
+                      }}
+                      className={
+                        idx === 0
+                          ? 'first-letter:font-display first-letter:float-left first-letter:mr-3.5 first-letter:mt-1 first-letter:text-5xl first-letter:leading-none first-letter:font-medium first-letter:text-[#521322]'
+                          : ''
+                      }
+                    >
+                      {para}
+                    </motion.p>
+                  ))}
+                </div>
+              ) : (
+                <div className="max-w-prose border border-[#1D1214]/15 bg-[#FFFFFF]/65 p-8 sm:p-10">
+                  <div className="flex items-center gap-3 text-[#521322]">
+                    <FileText className="h-5 w-5" aria-hidden="true" />
+                    <span className="text-xs font-medium tracking-[0.2em] uppercase">
+                      {t.awaitingManuscriptBadge}
+                    </span>
+                  </div>
+
+                  <h2 className="font-display mt-4 text-2xl font-medium text-[#1D1214]">
+                    {t.archivalIntegrityTitle}
+                  </h2>
+
+                  <p className="mt-3 text-sm leading-relaxed text-[#5B484B]">
+                    {t.awaitingManuscriptNote}
+                  </p>
+                </div>
+              )}
+
+              {/* Optional Creative Keepsake: Generate Poetic Line / Remix Note */}
+              <div className="mt-10 max-w-prose border border-[#521322]/20 bg-[#FFFFFF]/65 p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium tracking-[0.18em] text-[#521322] uppercase">
+                      <Feather className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {language === 'ne'
+                          ? 'वैकल्पिक काव्यात्मक टिप्पणी'
+                          : 'Optional Poetic Keepsake'}
+                      </span>
+                    </p>
+                    <p className="mt-1 text-xs text-[#5B484B]">
+                      {language === 'ne'
+                        ? 'अध्यायको शीर्षक र भावमा आधारित कोमल क्याप्सन (कुनै मिति वा घटना थपिँदैन)।'
+                        : 'Drafts a lyrical reflection from this chapter’s title & mood without altering real dates or facts.'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={poeticLoading !== null}
+                      onClick={() => void handleGeneratePoetic('poetic')}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 bg-[#521322] px-3.5 text-xs font-medium text-[#F6F1E7] transition-colors hover:bg-[#3B0D18] disabled:opacity-55"
+                    >
+                      {poeticLoading === 'poetic' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Feather className="h-3.5 w-3.5 text-[#E6CB8E]" aria-hidden="true" />
+                      )}
+                      <span>
+                        {language === 'ne' ? 'काव्यात्मक पङ्क्ति रच्नुहोस्' : 'Generate Poetic Line'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={poeticLoading !== null}
+                      onClick={() => void handleGeneratePoetic('remix')}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 border border-[#521322]/30 bg-[#F5EFE4] px-3.5 text-xs font-medium text-[#521322] transition-colors hover:border-[#521322] hover:bg-[#FFFFFF] disabled:opacity-55"
+                    >
+                      {poeticLoading === 'remix' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{language === 'ne' ? 'नयाँ भावमा रिमिक्स' : 'Remix Note'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {poeticNote &&
+                  poeticNote.chapter === chapter.number &&
+                  poeticNote.language === language && (
+                    <motion.div
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="mt-4 border-t border-[#521322]/15 pt-4"
+                    >
+                      <p
+                        className={`text-base leading-relaxed italic text-[#1D1214] ${
+                          language === 'ne' ? 'font-nepali' : 'font-display text-lg'
+                        }`}
+                      >
+                        “{poeticNote.text}”
+                      </p>
+                    </motion.div>
+                  )}
+
+                {poeticError && (
+                  <p className="mt-3 border-t border-[#521322]/15 pt-3 text-xs text-[#7B1E2E]">
+                    {poeticError}
+                  </p>
+                )}
               </div>
 
-              <h2 className="font-display mt-4 text-2xl font-medium text-[#1D1214]">
-                {t.archivalIntegrityTitle}
-              </h2>
+              {/* Quick Photo / Video Strip Preview Slot inside Reader */}
+              <div className="mt-10 max-w-prose border border-[#1D1214]/15 bg-[#FFFFFF]/55 p-4">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium tracking-[0.16em] text-[#521322] uppercase">
+                    {language === 'ne' ? 'तस्बिर र भिडियो स्ट्रिप' : 'Chapter Media Strip'}
+                  </span>
+                  <span className="tabular-nums text-[#5B484B]">
+                    {chapterMedia.totalMediaCount > 0
+                      ? `${chapterMedia.photos.length} Photos · ${chapterMedia.videos.length} Videos`
+                      : language === 'ne'
+                      ? '० फाइल · सिङ्क प्रतीक्षा'
+                      : '0 files · Awaiting Drive Sync'}
+                  </span>
+                </div>
 
-              <p className="mt-3 text-sm leading-relaxed text-[#5B484B]">
-                {t.awaitingManuscriptNote}
-              </p>
-            </div>
-          )}
+                {chapterMedia.totalMediaCount > 0 ? (
+                  <div className="mt-3 grid grid-cols-4 gap-2">
+                    {chapterMedia.photos.slice(0, 4).map((photo) => (
+                      <button
+                        key={photo.id}
+                        type="button"
+                        onClick={jumpToChapterMedia}
+                        className="aspect-[4/3] overflow-hidden border border-[#1D1214]/15 bg-[#0B090A]/10"
+                      >
+                        <img
+                          src={photo.displayUrl}
+                          alt={photo.caption || chapter.title}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                        />
+                      </button>
+                    ))}
+                    {chapterMedia.photos.length === 0 &&
+                      chapterMedia.videos.slice(0, 2).map((vid) => (
+                        <button
+                          key={vid.id}
+                          type="button"
+                          onClick={jumpToChapterMedia}
+                          className="flex aspect-[4/3] items-center justify-center border border-[#1D1214]/15 bg-[#1D1214] text-[#E6CB8E]"
+                        >
+                          <Film className="h-5 w-5" aria-hidden="true" />
+                        </button>
+                      ))}
+                  </div>
+                ) : (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {[1, 2, 3].map((slot) => (
+                      <div
+                        key={slot}
+                        className="flex aspect-[4/3] flex-col items-center justify-center border border-[#1D1214]/12 bg-[#F5EFE4]/70 px-2 text-center"
+                      >
+                        <Camera className="h-4 w-4 text-[#521322]/45" aria-hidden="true" />
+                        <span className="mt-1 text-[10px] text-[#5B484B]">
+                          {language === 'ne' ? 'सिङ्क प्रतीक्षा' : 'Awaiting Drive Sync'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
           {/* Linked Inventory Events */}
           {linkedInventory.length > 0 && (
@@ -202,13 +600,27 @@ export function OurStoryView({
           )}
 
           {/* Linked Published Memories (Photos & Videos) */}
-          <div className="mt-12 border-t border-[#1D1214]/15 pt-10">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-2xl font-medium text-[#1D1214]">
-                {language === 'ne'
-                  ? 'सम्बन्धित तस्बिर र भिडियोहरू'
-                  : 'Linked Photographs & Videos'}
-              </h3>
+          <div
+            id="chapter-linked-media"
+            className="mt-12 border-t border-[#1D1214]/15 pt-10"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-2xl font-medium text-[#1D1214]">
+                  {language === 'ne'
+                    ? 'सम्बन्धित तस्बिर र भिडियोहरू'
+                    : 'Linked Photographs & Videos'}
+                </h3>
+                <p className="tabular-nums mt-1 text-xs text-[#5B484B]">
+                  {chapterMedia.totalMediaCount > 0
+                    ? language === 'ne'
+                      ? `${chapterMedia.photos.length} प्रमाणित तस्बिर · ${chapterMedia.videos.length} भिडियो`
+                      : `${chapterMedia.photos.length} verified photo(s) · ${chapterMedia.videos.length} video(s)`
+                    : language === 'ne'
+                    ? '० प्रमाणित मिडिया · गुगल ड्राइभ सिङ्क प्रतीक्षा'
+                    : '0 verified media · Awaiting Drive Sync'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => onNavigate('our-memories')}
@@ -279,9 +691,17 @@ export function OurStoryView({
                 ))}
               </div>
             ) : (
-              <p className="mt-4 border border-dashed border-[#1D1214]/20 p-6 text-sm text-[#5B484B]">
-                {t.noFakePhotosNotice}
-              </p>
+              <div className="mt-4 border border-[#1D1214]/15 bg-[#FFFFFF]/55 p-6">
+                <p className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wider text-[#521322] uppercase">
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {language === 'ne' ? 'ड्राइभ सिङ्क प्रतीक्षा' : 'Awaiting Drive Sync'}
+                  </span>
+                </p>
+                <p className="mt-2 text-sm leading-relaxed text-[#5B484B]">
+                  {t.noFakePhotosNotice}
+                </p>
+              </div>
             )}
           </div>
 
@@ -357,7 +777,9 @@ export function OurStoryView({
               </button>
             )}
           </nav>
-        </motion.article>
+            </motion.article>
+          </AnimatePresence>
+        </div>
 
         {/* Right Margin Rail: Complete 23-Chapter Index */}
         <aside className="lg:col-span-4">
@@ -369,9 +791,10 @@ export function OurStoryView({
               </h2>
             </div>
 
-            <div className="mt-3 max-h-[60vh] space-y-1 overflow-y-auto pr-1">
+            <div className="mt-3 max-h-[62vh] space-y-1 overflow-y-auto pr-1">
               {BOOK_CHAPTERS.map((ch) => {
                 const isActive = ch.number === chapter.number;
+                const summary = getChapterMediaSummary(ch.number, publishedMemories);
                 return (
                   <button
                     key={ch.number}
@@ -380,17 +803,26 @@ export function OurStoryView({
                       onSelectChapter(ch.number);
                       smoothScrollToTop(prefersReducedMotion ?? false);
                     }}
-                    className={`flex w-full items-baseline gap-2.5 px-2.5 py-2 text-left text-xs transition-colors ${
+                    className={`flex w-full items-baseline justify-between gap-2 px-2.5 py-2 text-left text-xs transition-colors ${
                       isActive
                         ? 'bg-[#521322] text-[#F6F1E7]'
                         : 'text-[#1D1214]/80 hover:bg-[#1D1214]/8 hover:text-[#1D1214]'
                     }`}
                   >
-                    <span className="tabular-nums w-5 shrink-0 opacity-75">
-                      {String(ch.number).padStart(2, '0')}
-                    </span>
-                    <span className="leading-snug">
-                      {language === 'ne' ? ch.titleNe : ch.title}
+                    <div className="flex min-w-0 items-baseline gap-2.5">
+                      <span className="tabular-nums w-5 shrink-0 opacity-75">
+                        {String(ch.number).padStart(2, '0')}
+                      </span>
+                      <span className="leading-snug">
+                        {language === 'ne' ? ch.titleNe : ch.title}
+                      </span>
+                    </div>
+                    <span
+                      className={`tabular-nums shrink-0 text-[10px] ${
+                        isActive ? 'text-[#E6CB8E]' : 'text-[#5B484B]'
+                      }`}
+                    >
+                      {summary.totalMediaCount}
                     </span>
                   </button>
                 );

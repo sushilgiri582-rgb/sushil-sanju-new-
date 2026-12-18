@@ -1,9 +1,10 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowRight, BookOpen, Calendar, Camera, Globe, Sparkles } from 'lucide-react';
+import { ArrowRight, BookOpen, Camera, Globe, Sparkles } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import velvetBackdrop from '../assets/images/atmosphere_burgundy_velvet_1797568163317.jpg';
+import { ChronicleChaptersSection } from '../components/ChronicleChaptersSection';
 import { AmbientMotes, ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
 import { BOOK_CHAPTERS } from '../data/chapters';
 import { COPY, SITE_PAGES } from '../data/i18n';
@@ -13,6 +14,7 @@ gsap.registerPlugin(ScrollTrigger);
 
 interface HomeViewProps {
   language: Language;
+  activeChapterNumber: number;
   publishedMemories: MemoryRecord[];
   onNavigate: (page: PageId) => void;
   onSelectChapter: (chapterNumber: number) => void;
@@ -24,6 +26,7 @@ const CINEMA_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export function HomeView({
   language,
+  activeChapterNumber,
   publishedMemories,
   onNavigate,
   onSelectChapter,
@@ -448,48 +451,13 @@ export function HomeView({
           })}
         </div>
 
-        {/* Complete 23 Book Chapters Index */}
-        <div className="mt-24 border-t border-[#D9B668]/20 pt-16">
-          <CinemaReveal className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs tracking-[0.22em] text-[#D9B668] uppercase">
-                {language === 'ne' ? 'डिजिटल पुस्तक सूची' : 'Digital Book Architecture'}
-              </p>
-              <h2 className="font-display mt-2 text-3xl font-medium text-[#F6F1E7] sm:text-4xl">
-                {language === 'ne'
-                  ? '२३ अध्यायको पूर्ण रूपरेखा'
-                  : 'Twenty-Three Chapters of the Chronicle'}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('our-story')}
-              className="group inline-flex min-h-[40px] items-center gap-2 text-sm text-[#D9B668] transition-colors hover:text-[#E6CB8E]"
-            >
-              <Calendar className="h-4 w-4" aria-hidden="true" />
-              <span>{language === 'ne' ? 'पूर्ण पुस्तक खोल्नुहोस्' : 'Open Full Book'}</span>
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-            </button>
-          </CinemaReveal>
-
-          <div className="mt-10 grid gap-x-10 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
-            {BOOK_CHAPTERS.map((ch) => (
-              <button
-                key={ch.number}
-                type="button"
-                onClick={() => onSelectChapter(ch.number)}
-                className="group flex items-baseline gap-3 border-b border-[#D9B668]/12 py-3.5 text-left transition-all duration-300 hover:border-[#D9B668]/55 hover:pl-1.5"
-              >
-                <span className="tabular-nums w-6 shrink-0 text-xs text-[#D9B668]/85 transition-colors group-hover:text-[#D9B668]">
-                  {String(ch.number).padStart(2, '0')}
-                </span>
-                <span className="text-sm text-[#DFD5C3] transition-colors group-hover:text-[#F6F1E7]">
-                  {language === 'ne' ? ch.titleNe : ch.title}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <ChronicleChaptersSection
+          language={language}
+          publishedMemories={publishedMemories}
+          activeChapterNumber={activeChapterNumber}
+          onSelectChapter={onSelectChapter}
+          onNavigate={onNavigate}
+        />
       </section>
     </div>
   );
