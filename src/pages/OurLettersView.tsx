@@ -5,6 +5,7 @@ import { Feather, MailOpen } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import archivalDeskImg from '../assets/images/atmosphere_archival_desk_1797568163227.jpg';
 import { ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
+import { DirectPhotoImage } from '../components/MediaGalleryPrimitives';
 import { Language, MemoryRecord, PageId } from '../types/story';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -224,13 +225,14 @@ export function OurLettersView({
                           <div className="mt-6 grid gap-4 sm:grid-cols-2">
                             {letter.photos.map((p) => (
                               <ArchivalMediaFrame key={p.id}>
-                                <img
-                                  src={p.displayUrl}
-                                  alt={p.caption || letter.title}
-                                  loading="lazy"
-                                  referrerPolicy="no-referrer"
-                                  className="max-h-72 w-full bg-white object-contain p-2"
-                                />
+                                <div className="aspect-[4/3] overflow-hidden bg-white p-2">
+                                  <DirectPhotoImage
+                                    asset={p}
+                                    memory={letter}
+                                    alt={p.caption || letter.title}
+                                    className="h-full w-full object-contain"
+                                  />
+                                </div>
                               </ArchivalMediaFrame>
                             ))}
                           </div>

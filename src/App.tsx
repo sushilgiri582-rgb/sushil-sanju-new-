@@ -432,6 +432,7 @@ export default function App() {
                   publishedMemories={publishedMemories}
                   customCategories={customCategories}
                   onNavigate={navigateTo}
+                  onSelectChapter={selectChapter}
                   onCelebrate={triggerCelebration}
                 />
               )}

@@ -1,34 +1,44 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
+  ArrowRight,
+  BookOpen,
   Camera,
-  ChevronLeft,
-  ChevronRight,
   Film,
-  Maximize2,
+  LayoutGrid,
   Search,
   Sparkles,
-  X,
 } from 'lucide-react';
-import { TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
-import { DEFAULT_MEMORY_CATEGORIES } from '../data/chapters';
+import {
+  DirectMediaLightbox,
+  DirectPhotoImage,
+  DirectVideoPoster,
+  GalleryMediaEntry,
+  HoverExpandHint,
+  normalizeMemoryAssets,
+  sanitizePublicMediaText,
+} from '../components/MediaGalleryPrimitives';
+import { BOOK_CHAPTERS, DEFAULT_MEMORY_CATEGORIES } from '../data/chapters';
 import { COPY } from '../data/i18n';
-import { Language, MediaAsset, MemoryRecord, PageId } from '../types/story';
+import { BookChapter, Language, MemoryRecord, PageId } from '../types/story';
 
 interface OurMemoriesViewProps {
   language: Language;
   publishedMemories: MemoryRecord[];
   customCategories: string[];
   onNavigate: (page: PageId) => void;
+  onSelectChapter?: (chapterNumber: number) => void;
   onCelebrate: () => void;
 }
 
-interface FlattenedGalleryItem {
-  asset: MediaAsset;
-  memory: MemoryRecord;
+interface ChapterGroup {
+  chapter: BookChapter | null;
+  chapterNumber: number;
+  items: GalleryMediaEntry[];
+  photoCount: number;
+  videoCount: number;
 }
-
-const CINEMA_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 const MONTHS = [
   { value: '01', en: 'January', ne: 'जनवरी' },
@@ -50,18 +60,22 @@ export function OurMemoriesView({
   publishedMemories,
   customCategories,
   onNavigate,
+  onSelectChapter,
   onCelebrate,
 }: OurMemoriesViewProps) {
   const t = COPY[language];
   const prefersReducedMotion = useReducedMotion();
 
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
+  const [organizationMode, setOrganizationMode] = useState<'chapters' | 'grid'>(
+    'chapters'
+  );
+  const [chapterFilter, setChapterFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [yearFilter, setYearFilter] = useState<string>('all');
   const [monthFilter, setMonthFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const touchStartX = useRef<number | null>(null);
 
   const allCategories = useMemo(
     () => Array.from(new Set([...DEFAULT_MEMORY_CATEGORIES, ...customCategories])),
@@ -76,28 +90,27 @@ export function OurMemoriesView({
     return Array.from(years).sort();
   }, [publishedMemories]);
 
-  const galleryItems = useMemo<FlattenedGalleryItem[]>(() => {
-    const list: FlattenedGalleryItem[] = [];
-    const seenUrls = new Set<string>();
-    const seenAssetIds = new Set<string>();
+  // Base filtered memories (before photo vs video split) so tab counts stay accurate
+  const baseEntries = useMemo<GalleryMediaEntry[]>(() => {
+    const list: GalleryMediaEntry[] = [];
+    const seenKeys = new Set<string>();
     const q = searchQuery.trim().toLowerCase();
 
-    const pushUnique = (asset: MediaAsset, memory: MemoryRecord) => {
-      const urlKey = asset.displayUrl?.trim();
-      if (!urlKey) return;
-      if (seenUrls.has(urlKey) || seenAssetIds.has(asset.id)) return;
-      seenUrls.add(urlKey);
-      seenAssetIds.add(asset.id);
-      list.push({ asset, memory });
-    };
-
     publishedMemories.forEach((memory) => {
+      if (chapterFilter !== 'all') {
+        if (chapterFilter === 'unassigned') {
+          if (typeof memory.chapterNumber === 'number') return;
+        } else if (memory.chapterNumber !== Number(chapterFilter)) {
+          return;
+        }
+      }
       if (categoryFilter !== 'all' && memory.category !== categoryFilter) return;
       if (yearFilter !== 'all' && !memory.eventDate.startsWith(yearFilter)) return;
       if (monthFilter !== 'all' && memory.eventDate.slice(5, 7) !== monthFilter) return;
       if (
         q &&
         !memory.title.toLowerCase().includes(q) &&
+        !(memory.titleNe?.toLowerCase().includes(q) ?? false) &&
         !memory.location.toLowerCase().includes(q) &&
         !memory.description.toLowerCase().includes(q) &&
         !memory.tags.some((tag) => tag.toLowerCase().includes(q))
@@ -105,61 +118,161 @@ export function OurMemoriesView({
         return;
       }
 
-      if (mediaFilter === 'all' || mediaFilter === 'photo') {
-        memory.photos.forEach((asset) => pushUnique(asset, memory));
-      }
-      if (mediaFilter === 'all' || mediaFilter === 'video') {
-        memory.videos.forEach((asset) => pushUnique(asset, memory));
+      const normalized = normalizeMemoryAssets(memory);
+      for (const entry of normalized.all) {
+        const key =
+          entry.driveFileId ||
+          entry.asset.id ||
+          entry.asset.displayUrl ||
+          `${memory.id}-${entry.asset.fileName}`;
+        if (!key || seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        list.push(entry);
       }
     });
 
     return list;
-  }, [publishedMemories, mediaFilter, categoryFilter, yearFilter, monthFilter, searchQuery]);
+  }, [
+    publishedMemories,
+    chapterFilter,
+    categoryFilter,
+    yearFilter,
+    monthFilter,
+    searchQuery,
+  ]);
 
-  const activeLightbox =
-    lightboxIndex !== null && galleryItems[lightboxIndex]
-      ? galleryItems[lightboxIndex]
-      : null;
-
-  useEffect(() => {
-    if (lightboxIndex === null || galleryItems.length === 0) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxIndex(null);
-      if (e.key === 'ArrowRight') {
-        setLightboxIndex((prev) =>
-          prev === null ? null : (prev + 1) % galleryItems.length
-        );
-      }
-      if (e.key === 'ArrowLeft') {
-        setLightboxIndex((prev) =>
-          prev === null
-            ? null
-            : (prev - 1 + galleryItems.length) % galleryItems.length
-        );
-      }
+  const tabCounts = useMemo(() => {
+    let photos = 0;
+    let videos = 0;
+    for (const entry of baseEntries) {
+      if (entry.mediaKind === 'video') videos += 1;
+      else photos += 1;
+    }
+    return {
+      all: baseEntries.length,
+      photo: photos,
+      video: videos,
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxIndex, galleryItems.length]);
+  }, [baseEntries]);
 
-  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-    touchStartX.current = e.touches[0]?.clientX ?? null;
-  };
+  const galleryItems = useMemo<GalleryMediaEntry[]>(() => {
+    if (mediaFilter === 'all') return baseEntries;
+    return baseEntries.filter((entry) => entry.mediaKind === mediaFilter);
+  }, [baseEntries, mediaFilter]);
 
-  const handleTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
-    if (touchStartX.current === null || lightboxIndex === null || galleryItems.length <= 1) {
-      return;
+  const chapterGroups = useMemo<ChapterGroup[]>(() => {
+    const byChapter = new Map<number, GalleryMediaEntry[]>();
+    for (const entry of galleryItems) {
+      const chNum =
+        typeof entry.memory.chapterNumber === 'number' &&
+        entry.memory.chapterNumber >= 1 &&
+        entry.memory.chapterNumber <= 23
+          ? entry.memory.chapterNumber
+          : 999;
+      const bucket = byChapter.get(chNum);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        byChapter.set(chNum, [entry]);
+      }
     }
-    const endX = e.changedTouches[0]?.clientX;
-    if (typeof endX !== 'number') return;
-    const deltaX = endX - touchStartX.current;
-    touchStartX.current = null;
-    if (Math.abs(deltaX) < 42) return;
-    if (deltaX < 0) {
-      setLightboxIndex((lightboxIndex + 1) % galleryItems.length);
-    } else {
-      setLightboxIndex((lightboxIndex - 1 + galleryItems.length) % galleryItems.length);
-    }
+
+    return Array.from(byChapter.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([chapterNumber, items]) => {
+        const chapter =
+          chapterNumber <= 23
+            ? BOOK_CHAPTERS.find((c) => c.number === chapterNumber) ?? null
+            : null;
+        return {
+          chapter,
+          chapterNumber,
+          items,
+          photoCount: items.filter((i) => i.mediaKind === 'photo').length,
+          videoCount: items.filter((i) => i.mediaKind === 'video').length,
+        };
+      });
+  }, [galleryItems]);
+
+  const lightboxIndexLookup = useMemo(() => {
+    const map = new Map<GalleryMediaEntry, number>();
+    galleryItems.forEach((item, idx) => map.set(item, idx));
+    return map;
+  }, [galleryItems]);
+
+  const renderGalleryCard = (entry: GalleryMediaEntry, idx: number, masonry = false) => {
+    const globalIdx = lightboxIndexLookup.get(entry) ?? idx;
+    const rawCaption = sanitizePublicMediaText(entry.asset.caption);
+    const title = sanitizePublicMediaText(
+      language === 'ne' && entry.memory.titleNe
+        ? entry.memory.titleNe
+        : entry.memory.title
+    );
+
+    return (
+      <ArchivalMediaFrame
+        key={`${entry.memory.id}-${entry.asset.id}`}
+        delay={Math.min((idx % 6) * 0.04, 0.22)}
+        className={masonry ? 'break-inside-avoid' : ''}
+      >
+        <figure className="group overflow-hidden border border-[#D9B668]/22 bg-[#140C0E] transition-all duration-300 hover:border-[#D9B668]/65 hover:shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
+          <button
+            type="button"
+            onClick={() => setLightboxIndex(globalIdx)}
+            aria-label={
+              entry.mediaKind === 'video'
+                ? `${language === 'ne' ? 'भिडियो प्ले गर्नुहोस्' : 'Play video'}: ${title}`
+                : `${language === 'ne' ? 'तस्बिर हेर्नुहोस्' : 'View photo'}: ${title}`
+            }
+            className="relative block w-full overflow-hidden bg-[#0B090A] focus-visible:outline-2 focus-visible:outline-[#D9B668]"
+          >
+            {entry.mediaKind === 'photo' ? (
+              <div className="relative aspect-[4/3] w-full overflow-hidden">
+                <DirectPhotoImage
+                  asset={entry.asset}
+                  memory={entry.memory}
+                  alt={rawCaption || title}
+                  className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.05]"
+                />
+                <HoverExpandHint />
+              </div>
+            ) : (
+              <div className="aspect-[4/3] w-full overflow-hidden">
+                <DirectVideoPoster
+                  asset={entry.asset}
+                  memory={entry.memory}
+                  title={title || entry.asset.fileName}
+                  language={language}
+                />
+              </div>
+            )}
+          </button>
+
+          <figcaption className="border-t border-[#D9B668]/15 px-4 py-3.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#A8998C]">
+              <span className="tabular-nums text-[#D9B668]/90">
+                {entry.memory.eventDate}
+              </span>
+              <span className="truncate">
+                {entry.memory.chapterNumber
+                  ? language === 'ne'
+                    ? `अध्याय ${String(entry.memory.chapterNumber).padStart(2, '0')}`
+                    : `Chapter ${String(entry.memory.chapterNumber).padStart(2, '0')}`
+                  : entry.memory.category}
+              </span>
+            </div>
+            <p className="font-display mt-1 truncate text-lg text-[#F6F1E7] transition-colors group-hover:text-[#E6CB8E]">
+              {title}
+            </p>
+            {rawCaption && rawCaption !== title && (
+              <p className="mt-0.5 line-clamp-1 text-xs text-[#DFD5C3]/75">
+                {rawCaption}
+              </p>
+            )}
+          </figcaption>
+        </figure>
+      </ArchivalMediaFrame>
+    );
   };
 
   return (
@@ -202,189 +315,259 @@ export function OurMemoriesView({
             </button>
           </div>
 
-          {/* Filter & Search Toolbar */}
-          <div className="mt-9 grid gap-4 lg:grid-cols-12">
-            <div className="flex flex-wrap items-center gap-2 lg:col-span-4">
-              <div className="inline-flex border border-[#D9B668]/30 bg-[#0B090A]/85 p-1">
-                {(['all', 'photo', 'video'] as const).map((mode) => {
-                  const active = mediaFilter === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setMediaFilter(mode)}
-                      className={`relative min-h-[38px] px-3.5 text-xs font-medium transition-colors ${
-                        active ? 'text-[#0B090A]' : 'text-[#DFD5C3] hover:text-[#F6F1E7]'
+          {/* Primary Media Type Filter Pills (All / Photos / Videos) + Layout Toggle */}
+          <div className="mt-9 flex flex-wrap items-center justify-between gap-4 border-b border-[#D9B668]/15 pb-5">
+            <div
+              role="tablist"
+              aria-label={language === 'ne' ? 'मिडिया प्रकार फिल्टर' : 'Media type filter'}
+              className="flex flex-wrap items-center gap-2"
+            >
+              {(
+                [
+                  { id: 'all', labelEn: 'All', labelNe: 'सबै', count: tabCounts.all },
+                  {
+                    id: 'photo',
+                    labelEn: 'Photos',
+                    labelNe: 'तस्बिरहरू',
+                    count: tabCounts.photo,
+                  },
+                  {
+                    id: 'video',
+                    labelEn: 'Videos',
+                    labelNe: 'भिडियोहरू',
+                    count: tabCounts.video,
+                  },
+                ] as const
+              ).map((pill) => {
+                const active = mediaFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      setMediaFilter(pill.id);
+                      setLightboxIndex(null);
+                    }}
+                    className={`relative inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4.5 py-2 text-xs font-medium transition-all duration-200 ${
+                      active
+                        ? 'border-[#D9B668] bg-[#D9B668] text-[#0B090A] shadow-[0_0_20px_rgba(217,182,104,0.22)]'
+                        : 'border-[#D9B668]/30 bg-[#0B090A]/80 text-[#DFD5C3] hover:border-[#D9B668]/65 hover:text-[#F6F1E7]'
+                    }`}
+                  >
+                    {pill.id === 'photo' && (
+                      <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {pill.id === 'video' && (
+                      <Film className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{language === 'ne' ? pill.labelNe : pill.labelEn}</span>
+                    <span
+                      className={`tabular-nums text-[11px] ${
+                        active ? 'text-[#0B090A]/75' : 'text-[#A8998C]'
                       }`}
                     >
-                      {active && (
-                        <motion.span
-                          layoutId="memories-media-tab"
-                          transition={
-                            prefersReducedMotion
-                              ? { duration: 0 }
-                              : { type: 'spring', stiffness: 360, damping: 32 }
-                          }
-                          className="absolute inset-0 bg-[#D9B668]"
-                        />
-                      )}
-                      <span className="relative z-10">
-                        {mode === 'all'
-                          ? language === 'ne'
-                            ? 'सबै'
-                            : 'All Media'
-                          : mode === 'photo'
-                          ? language === 'ne'
-                            ? 'तस्बिर'
-                            : 'Photographs'
-                          : language === 'ne'
-                          ? 'भिडियो'
-                          : 'Videos'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      {pill.count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:col-span-8 lg:grid-cols-4">
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#A8998C]"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={language === 'ne' ? 'खोज्नुहोस्...' : 'Search memories...'}
-                  className="min-h-[42px] w-full border border-[#D9B668]/25 bg-[#0B090A] pr-3 pl-9 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
-                />
-              </div>
-
-              <select
-                aria-label="Filter by category"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="min-h-[42px] border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
+            {/* Grouping Switch: By Chapter vs Masonry Grid */}
+            <div className="inline-flex border border-[#D9B668]/25 bg-[#0B090A]/85 p-1">
+              <button
+                type="button"
+                onClick={() => setOrganizationMode('chapters')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap px-3 text-xs transition-colors ${
+                  organizationMode === 'chapters'
+                    ? 'bg-[#3B0D18] font-medium text-[#E6CB8E]'
+                    : 'text-[#A8998C] hover:text-[#F6F1E7]'
+                }`}
               >
-                <option value="all">
-                  {language === 'ne' ? 'सबै श्रेणी' : 'All Categories'}
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{language === 'ne' ? 'अध्याय अनुसार' : 'By Chapter'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrganizationMode('grid')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap px-3 text-xs transition-colors ${
+                  organizationMode === 'grid'
+                    ? 'bg-[#3B0D18] font-medium text-[#E6CB8E]'
+                    : 'text-[#A8998C] hover:text-[#F6F1E7]'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{language === 'ne' ? 'मिस्रित ग्रिड' : 'Masonry Grid'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Search & Secondary Archive Filters */}
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#A8998C]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={language === 'ne' ? 'खोज्नुहोस्...' : 'Search memories...'}
+                className="min-h-[42px] w-full border border-[#D9B668]/25 bg-[#0B090A] pr-3 pl-9 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+              />
+            </div>
+
+            <select
+              aria-label="Filter by chapter"
+              value={chapterFilter}
+              onChange={(e) => setChapterFilter(e.target.value)}
+              className="min-h-[42px] border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
+            >
+              <option value="all">
+                {language === 'ne' ? 'सबै २३ अध्याय' : 'All 23 Chapters'}
+              </option>
+              {BOOK_CHAPTERS.map((ch) => (
+                <option key={ch.number} value={String(ch.number)}>
+                  {String(ch.number).padStart(2, '0')} ·{' '}
+                  {language === 'ne' ? ch.titleNe : ch.title}
                 </option>
-                {allCategories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+              ))}
+              <option value="unassigned">
+                {language === 'ne' ? 'अन्य साझा पलहरू' : 'Additional Shared Moments'}
+              </option>
+            </select>
 
-              <select
-                aria-label="Filter by year"
-                value={yearFilter}
-                onChange={(e) => setYearFilter(e.target.value)}
-                className="min-h-[42px] border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
-              >
-                <option value="all">{language === 'ne' ? 'सबै वर्ष' : 'All Years'}</option>
-                {availableYears.map((yr) => (
-                  <option key={yr} value={yr}>
-                    {yr}
-                  </option>
-                ))}
-              </select>
+            <select
+              aria-label="Filter by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="min-h-[42px] border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
+            >
+              <option value="all">
+                {language === 'ne' ? 'सबै श्रेणी' : 'All Categories'}
+              </option>
+              {allCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
 
-              <select
-                aria-label="Filter by month"
-                value={monthFilter}
-                onChange={(e) => setMonthFilter(e.target.value)}
-                className="min-h-[42px] border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
-              >
-                <option value="all">{language === 'ne' ? 'सबै महिना' : 'All Months'}</option>
-                {MONTHS.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {language === 'ne' ? m.ne : m.en}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              aria-label="Filter by year"
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+              className="min-h-[42px] border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
+            >
+              <option value="all">{language === 'ne' ? 'सबै वर्ष' : 'All Years'}</option>
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by month"
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              className="min-h-[42px] border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
+            >
+              <option value="all">{language === 'ne' ? 'सबै महिना' : 'All Months'}</option>
+              {MONTHS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {language === 'ne' ? m.ne : m.en}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </section>
 
-      {/* Gallery Masonry Grid or Archival Vault Empty State */}
+      {/* Gallery Canvas: Chapter-Grouped or Unified Masonry Grid */}
       <section className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8">
         {galleryItems.length > 0 ? (
-          <div className="columns-1 gap-6 space-y-6 sm:columns-2 lg:columns-3">
-            {galleryItems.map((item, idx) => (
-              <ArchivalMediaFrame
-                key={`${item.memory.id}-${item.asset.id}`}
-                delay={Math.min((idx % 6) * 0.05, 0.25)}
-                className="break-inside-avoid"
-              >
-                <figure className="group border border-[#D9B668]/20 bg-[#140C0E] p-3.5 transition-colors duration-300 hover:border-[#D9B668]/55">
-                  {item.asset.type === 'photo' ? (
-                    <button
-                      type="button"
-                      onClick={() => setLightboxIndex(idx)}
-                      className="relative block w-full overflow-hidden bg-[#0B090A] focus-visible:outline-2 focus-visible:outline-[#D9B668]"
-                    >
-                      <img
-                        src={item.asset.displayUrl}
-                        alt={item.asset.caption || item.memory.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="h-auto w-full object-contain transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex h-8 w-8 items-center justify-center bg-[#0B090A]/75 text-[#E6CB8E] opacity-0 backdrop-blur-sm transition-opacity duration-300 group-hover:opacity-100"
-                      >
-                        <Maximize2 className="h-3.5 w-3.5" />
+          organizationMode === 'chapters' ? (
+            <div className="space-y-16">
+              {chapterGroups.map((group) => (
+                <motion.section
+                  key={group.chapterNumber}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.1 }}
+                  transition={{ duration: 0.45 }}
+                  aria-label={
+                    group.chapter ? group.chapter.title : 'Additional Shared Moments'
+                  }
+                >
+                  <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#D9B668]/20 pb-4">
+                    <div>
+                      <p className="tabular-nums text-xs tracking-[0.2em] text-[#D9B668] uppercase">
+                        {group.chapter
+                          ? language === 'ne'
+                            ? `अध्याय ${String(group.chapter.number).padStart(2, '0')} · ${
+                                group.chapter.dateDisplay || group.chapter.era
+                              }`
+                            : `Chapter ${String(group.chapter.number).padStart(2, '0')} · ${
+                                group.chapter.dateDisplay || group.chapter.era
+                              }`
+                          : language === 'ne'
+                          ? 'अतिरिक्त अभिलेख'
+                          : 'Shared Archive'}
+                      </p>
+                      <h2 className="font-display mt-1.5 text-2xl font-medium text-[#F6F1E7] sm:text-3xl">
+                        {group.chapter
+                          ? language === 'ne'
+                            ? group.chapter.titleNe
+                            : group.chapter.title
+                          : language === 'ne'
+                          ? 'अन्य साझा सम्झनाहरू'
+                          : 'Additional Shared Moments'}
+                      </h2>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 text-xs">
+                      <span className="tabular-nums text-[#A8998C]">
+                        {language === 'ne'
+                          ? `${group.photoCount} तस्बिर · ${group.videoCount} भिडियो`
+                          : `${group.photoCount} ${
+                              group.photoCount === 1 ? 'Photo' : 'Photos'
+                            } · ${group.videoCount} ${
+                              group.videoCount === 1 ? 'Video' : 'Videos'
+                            }`}
                       </span>
-                    </button>
-                  ) : (
-                    <div className="relative bg-black">
-                      <video
-                        src={item.asset.displayUrl}
-                        controls
-                        preload="metadata"
-                        playsInline
-                        className="max-h-[440px] w-full bg-black"
-                      />
-                      <div className="flex items-center justify-between border-t border-[#D9B668]/15 bg-[#0B090A] px-3 py-2 text-[11px] text-[#A8998C]">
-                        <span className="inline-flex items-center gap-1.5 text-[#D9B668]">
-                          <Film className="h-3 w-3" aria-hidden="true" />
-                          <span>{language === 'ne' ? 'भिडियो रील' : 'Video Reel'}</span>
-                        </span>
+
+                      {group.chapter && onSelectChapter && (
                         <button
                           type="button"
-                          onClick={() => setLightboxIndex(idx)}
-                          className="inline-flex items-center gap-1 text-[#DFD5C3] transition-colors hover:text-[#E6CB8E]"
+                          onClick={() => onSelectChapter(group.chapter!.number)}
+                          className="group inline-flex items-center gap-1.5 font-medium text-[#D9B668] transition-colors hover:text-[#E6CB8E]"
                         >
-                          <Maximize2 className="h-3 w-3" aria-hidden="true" />
-                          <span>{language === 'ne' ? 'फुलस्क्रिन' : 'Cinema View'}</span>
+                          <span>
+                            {language === 'ne'
+                              ? `अध्याय ${String(group.chapter.number).padStart(2, '0')} पढ्नुहोस्`
+                              : `Read Chapter ${String(group.chapter.number).padStart(2, '0')}`}
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
                         </button>
-                      </div>
+                      )}
                     </div>
-                  )}
+                  </div>
 
-                  <figcaption className="mt-3.5 px-1">
-                    <div className="flex items-center justify-between gap-2 text-xs text-[#A8998C]">
-                      <span className="tabular-nums text-[#D9B668]/85">{item.memory.eventDate}</span>
-                      <span>{item.memory.category}</span>
-                    </div>
-                    <p className="font-display mt-1 text-xl text-[#F6F1E7]">
-                      {item.memory.title}
-                    </p>
-                    {item.asset.caption && (
-                      <p className="mt-1 text-xs leading-relaxed text-[#DFD5C3]/85">
-                        {item.asset.caption}
-                      </p>
-                    )}
-                  </figcaption>
-                </figure>
-              </ArchivalMediaFrame>
-            ))}
-          </div>
+                  <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    {group.items.map((item, idx) => renderGalleryCard(item, idx, false))}
+                  </div>
+                </motion.section>
+              ))}
+            </div>
+          ) : (
+            <div className="columns-1 gap-6 space-y-6 sm:columns-2 lg:columns-3">
+              {galleryItems.map((item, idx) => renderGalleryCard(item, idx, true))}
+            </div>
+          )
         ) : (
           <CinemaReveal className="grid gap-8 lg:grid-cols-12">
             <div className="relative overflow-hidden border border-[#D9B668]/25 bg-[#140C0E] p-8 sm:p-10 lg:col-span-7">
@@ -394,42 +577,58 @@ export function OurMemoriesView({
               />
               <div className="relative z-10">
                 <div className="flex items-center gap-3 text-[#D9B668]">
-                  <Camera className="h-5 w-5" aria-hidden="true" />
+                  {mediaFilter === 'video' ? (
+                    <Film className="h-5 w-5" aria-hidden="true" />
+                  ) : (
+                    <Camera className="h-5 w-5" aria-hidden="true" />
+                  )}
                   <span className="text-xs tracking-[0.2em] uppercase">
-                    {language === 'ne' ? 'मौलिक ग्यालरी संग्रह' : 'Original Media Archive'}
+                    {mediaFilter === 'video'
+                      ? language === 'ne'
+                        ? 'भिडियो अभिलेख'
+                        : 'Video Reel Archive'
+                      : language === 'ne'
+                      ? 'मौलिक ग्यालरी संग्रह'
+                      : 'Original Media Archive'}
                   </span>
                 </div>
                 <h2 className="font-display mt-4 text-3xl text-[#F6F1E7] sm:text-4xl">
-                  {language === 'ne'
+                  {mediaFilter === 'video'
+                    ? language === 'ne'
+                      ? 'छानिएको फिल्टरमा कुनै भिडियो भेटिएन'
+                      : 'No Synced Videos Match Active Filter'
+                    : language === 'ne'
                     ? 'केवल वास्तविक तस्बिर र भिडियोका लागि सुरक्षित'
                     : 'Reserved Exclusively for Real Photographs & Videos'}
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-[#DFD5C3]">
                   {language === 'ne'
-                    ? 'छानिएको खोज वा मितिमा हाल कुनै प्रकाशित तस्बिर भेटिएन। कुनै पनि नक्कली वा स्टक तस्बिर प्रयोग नगरिएको हुनाले, प्रकाशित वास्तविक तस्बिर र भिडियोहरू मूल अनुपात सहित यहाँ क्रमबद्ध रूपमा देखिनेछन्।'
-                    : 'No published photographs or videos match the active filter yet. Fictional or stock imagery is strictly excluded—published memories appear here automatically in chronological order with original proportions preserved.'}
+                    ? 'छानिएको खोज वा मितिमा हाल कुनै प्रकाशित मिडिया भेटिएन। कुनै पनि नक्कली वा स्टक तस्बिर प्रयोग नगरिएको हुनाले, गुगल ड्राइभबाट सिङ्क र प्रकाशित वास्तविक तस्बिर र भिडियोहरू स्वतः यहाँ देखिनेछन्।'
+                    : 'No published Drive photos or videos match the active filter yet. Fictional or stock imagery is strictly excluded—synced Drive items appear here directly as full-bleed photos and playable videos.'}
                 </p>
                 <div className="mt-7 flex flex-wrap gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setMediaFilter('all');
+                      setChapterFilter('all');
                       setCategoryFilter('all');
                       setYearFilter('all');
                       setMonthFilter('all');
                       setSearchQuery('');
-                      onNavigate('our-story');
                     }}
                     className="inline-flex min-h-[44px] items-center gap-2 bg-[#D9B668] px-5 py-2.5 text-xs font-medium text-[#0B090A] transition-colors hover:bg-[#E6CB8E]"
                   >
-                    <span>{t.beginChronicle}</span>
+                    <span>
+                      {language === 'ne' ? 'सबै फिल्टर रिसेट गर्नुहोस्' : 'Reset All Filters'}
+                    </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => onNavigate('our-journey')}
+                    onClick={() => onNavigate('our-story')}
                     className="inline-flex min-h-[44px] items-center gap-2 border border-[#D9B668]/40 px-5 py-2.5 text-xs font-medium text-[#F6F1E7] transition-colors hover:border-[#D9B668]"
                   >
-                    <span>{language === 'ne' ? 'हाम्रो यात्रा समयरेखा' : 'View Master Timeline'}</span>
+                    <span>{t.beginChronicle}</span>
                   </button>
                 </div>
               </div>
@@ -453,110 +652,13 @@ export function OurMemoriesView({
         )}
       </section>
 
-      {/* Fullscreen Cinematic Lightbox with Smooth Crossfade, Swipe & Keyboard Nav */}
-      <AnimatePresence>
-        {activeLightbox && lightboxIndex !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-            className="fixed inset-0 z-50 flex flex-col justify-between bg-[#070506]/96 p-4 backdrop-blur-xl sm:p-8"
-          >
-            <div className="flex items-center justify-between">
-              <div className="text-xs text-[#DFD5C3]">
-                <span className="tabular-nums text-[#D9B668]">
-                  {lightboxIndex + 1} / {galleryItems.length}
-                </span>
-                <span className="mx-2">·</span>
-                <span className="font-display text-sm text-[#F6F1E7]">
-                  {activeLightbox.memory.title}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setLightboxIndex(null)}
-                aria-label={t.close}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center border border-[#D9B668]/30 bg-[#0B090A]/70 text-[#F6F1E7] transition-colors hover:border-[#D9B668] hover:text-[#D9B668]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="relative flex flex-1 items-center justify-center overflow-hidden py-4">
-              {galleryItems.length > 1 && (
-                <button
-                  type="button"
-                  aria-label="Previous media"
-                  onClick={() =>
-                    setLightboxIndex(
-                      (lightboxIndex - 1 + galleryItems.length) % galleryItems.length
-                    )
-                  }
-                  className="absolute left-0 z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center border border-[#D9B668]/30 bg-[#0B090A]/80 text-[#F6F1E7] backdrop-blur-md transition-colors hover:border-[#D9B668] hover:text-[#D9B668]"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-              )}
-
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeLightbox.asset.id}
-                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.985 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
-                  transition={{ duration: 0.28, ease: CINEMA_EASE }}
-                  className="flex max-h-[75vh] w-full items-center justify-center px-12"
-                >
-                  {activeLightbox.asset.type === 'photo' ? (
-                    <img
-                      src={activeLightbox.asset.displayUrl}
-                      alt={activeLightbox.asset.caption || activeLightbox.memory.title}
-                      referrerPolicy="no-referrer"
-                      className="max-h-[75vh] max-w-full object-contain shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
-                    />
-                  ) : (
-                    <video
-                      src={activeLightbox.asset.displayUrl}
-                      controls
-                      autoPlay
-                      playsInline
-                      className="max-h-[75vh] max-w-full shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
-                    />
-                  )}
-                </motion.div>
-              </AnimatePresence>
-
-              {galleryItems.length > 1 && (
-                <button
-                  type="button"
-                  aria-label="Next media"
-                  onClick={() =>
-                    setLightboxIndex((lightboxIndex + 1) % galleryItems.length)
-                  }
-                  className="absolute right-0 z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center border border-[#D9B668]/30 bg-[#0B090A]/80 text-[#F6F1E7] backdrop-blur-md transition-colors hover:border-[#D9B668] hover:text-[#D9B668]"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-              )}
-            </div>
-
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="text-xs text-[#A8998C]">
-                {activeLightbox.memory.eventDate}
-                {activeLightbox.memory.location ? ` · ${activeLightbox.memory.location}` : ''}
-              </p>
-              {activeLightbox.asset.caption && (
-                <p className="font-display mt-1 text-base italic text-[#F6F1E7]">
-                  {activeLightbox.asset.caption}
-                </p>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Fullscreen Photo Lightbox & Embedded Drive Video Player */}
+      <DirectMediaLightbox
+        items={galleryItems}
+        activeIndex={lightboxIndex}
+        language={language}
+        onChangeIndex={setLightboxIndex}
+      />
     </div>
   );
 }

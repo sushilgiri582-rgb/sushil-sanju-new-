@@ -11,6 +11,7 @@ import {
   matchesChapterFilter,
   matchesChapterSearch,
 } from './ChronicleChaptersSection';
+import { DirectPhotoImage, DirectVideoPoster } from './MediaGalleryPrimitives';
 
 interface ChapterDrawerProps {
   open: boolean;
@@ -302,16 +303,21 @@ export function ChapterDrawer({
                             </div>
 
                             {firstPhoto ? (
-                              <img
-                                src={firstPhoto.displayUrl}
-                                alt={firstPhoto.caption || chapter.title}
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                className="h-12 w-12 shrink-0 border border-[#D9B668]/25 object-cover"
-                              />
+                              <div className="h-12 w-12 shrink-0 overflow-hidden border border-[#D9B668]/25">
+                                <DirectPhotoImage
+                                  asset={firstPhoto}
+                                  alt={firstPhoto.caption || chapter.title}
+                                  compact
+                                />
+                              </div>
                             ) : summary.videos.length > 0 ? (
-                              <div className="flex h-12 w-12 shrink-0 items-center justify-center border border-[#D9B668]/25 bg-[#0B090A] text-[#D9B668]">
-                                <Film className="h-4 w-4" aria-hidden="true" />
+                              <div className="h-12 w-12 shrink-0 overflow-hidden border border-[#D9B668]/25">
+                                <DirectVideoPoster
+                                  asset={summary.videos[0]}
+                                  title={summary.videos[0].caption || chapter.title}
+                                  language={language}
+                                  compact
+                                />
                               </div>
                             ) : null}
                           </div>

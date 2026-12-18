@@ -4,6 +4,15 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowRight, Calendar, MapPin } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArchivalMediaFrame } from '../components/CinemaMotion';
+import {
+  DirectMediaLightbox,
+  DirectPhotoImage,
+  DirectVideoPoster,
+  GalleryMediaEntry,
+  HoverExpandHint,
+  normalizeMemoryAssets,
+  sanitizePublicMediaText,
+} from '../components/MediaGalleryPrimitives';
 import { STORY_INVENTORY } from '../data/chapters';
 import { COPY } from '../data/i18n';
 import { Language, MemoryRecord, PageId } from '../types/story';
@@ -28,6 +37,8 @@ export function OurJourneyView({
   const [yearFilter, setYearFilter] = useState<'all' | '2025' | '2026' | '2027'>('all');
   const timelineWrapRef = useRef<HTMLDivElement | null>(null);
   const spineRef = useRef<HTMLDivElement | null>(null);
+  const [lightboxItems, setLightboxItems] = useState<GalleryMediaEntry[]>([]);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const timelineItems = useMemo(() => {
     const combined = [
@@ -42,21 +53,25 @@ export function OurJourneyView({
             : item.importantDetails,
         category: item.category,
         chapterNumber: item.proposedChapterNumber,
-        photos: [] as MemoryRecord['photos'],
-        videos: [] as MemoryRecord['videos'],
+        mediaEntries: [] as GalleryMediaEntry[],
       })),
-      ...publishedMemories.map((mem) => ({
-        id: `mem-${mem.id}`,
-        date: mem.eventDate,
-        title: language === 'ne' && mem.titleNe ? mem.titleNe : mem.title,
-        location: mem.location,
-        description:
-          language === 'ne' && mem.descriptionNe ? mem.descriptionNe : mem.description,
-        category: mem.category,
-        chapterNumber: mem.chapterNumber,
-        photos: mem.photos,
-        videos: mem.videos,
-      })),
+      ...publishedMemories.map((mem) => {
+        const normalized = normalizeMemoryAssets(mem);
+        return {
+          id: `mem-${mem.id}`,
+          date: mem.eventDate,
+          title: sanitizePublicMediaText(
+            language === 'ne' && mem.titleNe ? mem.titleNe : mem.title
+          ),
+          location: mem.location,
+          description: sanitizePublicMediaText(
+            language === 'ne' && mem.descriptionNe ? mem.descriptionNe : mem.description
+          ),
+          category: mem.category,
+          chapterNumber: mem.chapterNumber,
+          mediaEntries: normalized.all,
+        };
+      }),
     ];
 
     const filtered =
@@ -233,41 +248,49 @@ export function OurJourneyView({
                     {item.description}
                   </p>
 
-                  {(item.photos.length > 0 || item.videos.length > 0) && (
+                  {item.mediaEntries.length > 0 && (
                     <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                      {item.photos.map((photo, pIdx) => (
-                        <ArchivalMediaFrame key={photo.id} delay={pIdx * 0.06}>
-                          <figure className="group border border-[#D9B668]/20 bg-[#0B090A] p-3">
-                            <div className="overflow-hidden">
-                              <img
-                                src={photo.displayUrl}
-                                alt={photo.caption || item.title}
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                className="max-h-72 w-full object-contain transition-transform duration-500 ease-out group-hover:scale-[1.02]"
-                              />
-                            </div>
-                            {photo.caption && (
-                              <figcaption className="font-display mt-2 text-xs italic text-[#A8998C]">
-                                {photo.caption}
-                              </figcaption>
-                            )}
-                          </figure>
-                        </ArchivalMediaFrame>
-                      ))}
-                      {item.videos.map((video) => (
-                        <ArchivalMediaFrame key={video.id}>
-                          <div className="border border-[#D9B668]/20 bg-[#0B090A] p-3">
-                            <video
-                              src={video.displayUrl}
-                              controls
-                              preload="metadata"
-                              playsInline
-                              className="max-h-72 w-full bg-black"
-                            />
-                          </div>
-                        </ArchivalMediaFrame>
-                      ))}
+                      {item.mediaEntries.map((entry, mIdx) => {
+                        const caption = sanitizePublicMediaText(entry.asset.caption);
+                        return (
+                          <ArchivalMediaFrame key={entry.asset.id} delay={mIdx * 0.05}>
+                            <figure className="group overflow-hidden border border-[#D9B668]/20 bg-[#0B090A]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLightboxItems(item.mediaEntries);
+                                  setLightboxIndex(mIdx);
+                                }}
+                                className="relative block aspect-[4/3] w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-[#D9B668]"
+                              >
+                                {entry.mediaKind === 'photo' ? (
+                                  <>
+                                    <DirectPhotoImage
+                                      asset={entry.asset}
+                                      memory={entry.memory}
+                                      alt={caption || item.title}
+                                      className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                                    />
+                                    <HoverExpandHint />
+                                  </>
+                                ) : (
+                                  <DirectVideoPoster
+                                    asset={entry.asset}
+                                    memory={entry.memory}
+                                    title={caption || item.title}
+                                    language={language}
+                                  />
+                                )}
+                              </button>
+                              {caption && (
+                                <figcaption className="font-display px-3 py-2 text-xs italic text-[#A8998C]">
+                                  {caption}
+                                </figcaption>
+                              )}
+                            </figure>
+                          </ArchivalMediaFrame>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -327,6 +350,13 @@ export function OurJourneyView({
           </div>
         )}
       </section>
+
+      <DirectMediaLightbox
+        items={lightboxItems}
+        activeIndex={lightboxIndex}
+        language={language}
+        onChangeIndex={setLightboxIndex}
+      />
     </div>
   );
 }

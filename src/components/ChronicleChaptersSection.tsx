@@ -16,6 +16,11 @@ import {
 import { KeyboardEvent, useMemo, useState } from 'react';
 import { BOOK_CHAPTERS } from '../data/chapters';
 import { BookChapter, Language, MediaAsset, MemoryRecord, PageId } from '../types/story';
+import {
+  DirectPhotoImage,
+  DirectVideoPoster,
+  normalizeMemoryAssets,
+} from './MediaGalleryPrimitives';
 
 export type ChapterFilterId =
   | 'all'
@@ -123,19 +128,22 @@ export function getChapterMediaSummary(
   const memories = publishedMemories.filter((m) => m.chapterNumber === chapterNumber);
   const photos: MediaAsset[] = [];
   const videos: MediaAsset[] = [];
-  const seenUrls = new Set<string>();
+  const seenKeys = new Set<string>();
 
   for (const mem of memories) {
-    for (const p of mem.photos) {
-      if (p.displayUrl && !seenUrls.has(p.displayUrl)) {
-        seenUrls.add(p.displayUrl);
-        photos.push(p);
+    const normalized = normalizeMemoryAssets(mem);
+    for (const entry of normalized.photos) {
+      const key = entry.driveFileId || entry.asset.displayUrl || entry.asset.id;
+      if (key && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        photos.push(entry.asset);
       }
     }
-    for (const v of mem.videos) {
-      if (v.displayUrl && !seenUrls.has(v.displayUrl)) {
-        seenUrls.add(v.displayUrl);
-        videos.push(v);
+    for (const entry of normalized.videos) {
+      const key = entry.driveFileId || entry.asset.displayUrl || entry.asset.id;
+      if (key && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        videos.push(entry.asset);
       }
     }
   }
@@ -565,24 +573,29 @@ export function ChronicleChaptersSection({
                         key={photo.id}
                         className="aspect-[4/3] overflow-hidden border border-[#D9B668]/20 bg-[#140C0E]"
                       >
-                        <img
-                          src={photo.displayUrl}
+                        <DirectPhotoImage
+                          asset={photo}
                           alt={photo.caption || currentSpotlightChapter.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
+                          compact
                         />
                       </div>
                     ))}
-                    {currentSpotlightSummary.photos.length === 0 &&
-                      currentSpotlightSummary.videos.slice(0, 2).map((vid) => (
-                        <div
-                          key={vid.id}
-                          className="flex aspect-[4/3] items-center justify-center border border-[#D9B668]/20 bg-[#140C0E] text-[#D9B668]"
-                        >
-                          <Film className="h-6 w-6" aria-hidden="true" />
-                        </div>
-                      ))}
+                    {currentSpotlightSummary.photos.length < 4 &&
+                      currentSpotlightSummary.videos
+                        .slice(0, 4 - currentSpotlightSummary.photos.length)
+                        .map((vid) => (
+                          <div
+                            key={vid.id}
+                            className="aspect-[4/3] overflow-hidden border border-[#D9B668]/20 bg-[#140C0E]"
+                          >
+                            <DirectVideoPoster
+                              asset={vid}
+                              title={vid.caption || currentSpotlightChapter.title}
+                              language={language}
+                              compact
+                            />
+                          </div>
+                        ))}
                   </div>
                 ) : (
                   <div className="my-4 flex flex-1 flex-col items-center justify-center border border-[#D9B668]/12 bg-[#140C0E]/75 px-4 py-8 text-center">
@@ -904,17 +917,18 @@ export function ChronicleChaptersSection({
                           className="relative aspect-[4/3] overflow-hidden border border-[#D9B668]/20 bg-[#0B090A]"
                         >
                           {entry.kind === 'photo' ? (
-                            <img
-                              src={entry.asset.displayUrl}
+                            <DirectPhotoImage
+                              asset={entry.asset}
                               alt={entry.asset.caption || ch.title}
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-cover"
+                              compact
                             />
                           ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-[#180C10] text-[#D9B668]">
-                              <Film className="h-4 w-4" aria-hidden="true" />
-                            </div>
+                            <DirectVideoPoster
+                              asset={entry.asset}
+                              title={entry.asset.caption || ch.title}
+                              language={language}
+                              compact
+                            />
                           )}
                           {idx === previewStrip.length - 1 && overflowCount > 0 && (
                             <span className="tabular-nums absolute inset-0 flex items-center justify-center bg-[#0B090A]/75 text-xs font-medium text-[#E6CB8E]">

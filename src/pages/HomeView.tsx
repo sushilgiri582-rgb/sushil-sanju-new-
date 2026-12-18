@@ -6,9 +6,14 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import velvetBackdrop from '../assets/images/atmosphere_burgundy_velvet_1797568163317.jpg';
 import { ChronicleChaptersSection } from '../components/ChronicleChaptersSection';
 import { AmbientMotes, ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
+import {
+  DirectPhotoImage,
+  GalleryMediaEntry,
+  normalizeMemoryAssets,
+} from '../components/MediaGalleryPrimitives';
 import { BOOK_CHAPTERS } from '../data/chapters';
 import { COPY, SITE_PAGES } from '../data/i18n';
-import { Language, MediaAsset, MemoryRecord, PageId } from '../types/story';
+import { Language, MemoryRecord, PageId } from '../types/story';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -83,13 +88,15 @@ export function HomeView({
   const publishedMemoriesCount = publishedMemories.length;
 
   const featuredHighlights = useMemo(() => {
-    const items: Array<{ asset: MediaAsset; memory: MemoryRecord }> = [];
+    const items: GalleryMediaEntry[] = [];
     const seen = new Set<string>();
     for (const mem of publishedMemories) {
-      for (const p of mem.photos) {
-        if (p.displayUrl && !seen.has(p.displayUrl)) {
-          seen.add(p.displayUrl);
-          items.push({ asset: p, memory: mem });
+      const normalized = normalizeMemoryAssets(mem);
+      for (const entry of normalized.photos) {
+        const key = entry.driveFileId || entry.asset.displayUrl || entry.asset.id;
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          items.push(entry);
           break;
         }
       }
@@ -352,29 +359,30 @@ export function HomeView({
             </CinemaReveal>
 
             <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {featuredHighlights.map(({ asset, memory }, idx) => (
-                <ArchivalMediaFrame key={`${memory.id}-${asset.id}`} delay={idx * 0.05}>
+              {featuredHighlights.map((entry, idx) => (
+                <ArchivalMediaFrame key={`${entry.memory.id}-${entry.asset.id}`} delay={idx * 0.05}>
                   <button
                     type="button"
                     onClick={() => onNavigate('our-memories')}
                     className="group block w-full border border-[#D9B668]/20 bg-[#140C0E] p-3 text-left transition-all duration-300 hover:border-[#D9B668]/60"
                   >
                     <div className="aspect-[4/3] w-full overflow-hidden bg-[#0B090A]">
-                      <img
-                        src={asset.displayUrl}
-                        alt={asset.caption || memory.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
+                      <DirectPhotoImage
+                        asset={entry.asset}
+                        memory={entry.memory}
+                        alt={entry.asset.caption || entry.memory.title}
                         className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                       />
                     </div>
                     <div className="mt-3 px-1">
                       <p className="tabular-nums text-[11px] text-[#D9B668]/85">
-                        {memory.eventDate}
-                        {memory.location ? ` · ${memory.location}` : ''}
+                        {entry.memory.eventDate}
+                        {entry.memory.location ? ` · ${entry.memory.location}` : ''}
                       </p>
                       <p className="font-display mt-0.5 truncate text-xl text-[#F6F1E7] group-hover:text-[#E6CB8E]">
-                        {language === 'ne' && memory.titleNe ? memory.titleNe : memory.title}
+                        {language === 'ne' && entry.memory.titleNe
+                          ? entry.memory.titleNe
+                          : entry.memory.title}
                       </p>
                     </div>
                   </button>

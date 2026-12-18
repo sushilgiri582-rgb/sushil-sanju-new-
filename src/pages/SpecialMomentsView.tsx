@@ -2,6 +2,11 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Calendar, Gift, MapPin, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
+import {
+  DirectPhotoImage,
+  DirectVideoPoster,
+  normalizeMemoryAssets,
+} from '../components/MediaGalleryPrimitives';
 import { Language, MemoryCategory, MemoryRecord, PageId } from '../types/story';
 
 interface SpecialMomentsViewProps {
@@ -162,17 +167,36 @@ export function SpecialMomentsView({
             {visibleMemories.map((mem, idx) => (
               <CinemaReveal key={mem.id} delay={Math.min(idx * 0.05, 0.25)}>
                 <article className="group border border-[#D9B668]/20 bg-[#140C0E] p-6 transition-colors duration-300 hover:border-[#D9B668]/55">
-                  {mem.photos[0] && (
-                    <ArchivalMediaFrame className="mb-5 overflow-hidden bg-[#0B090A]">
-                      <img
-                        src={mem.photos[0].displayUrl}
-                        alt={mem.photos[0].caption || mem.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="max-h-80 w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]"
-                      />
-                    </ArchivalMediaFrame>
-                  )}
+                  {(() => {
+                    const normalized = normalizeMemoryAssets(mem);
+                    const leadPhoto = normalized.photos[0];
+                    const leadVideo = normalized.videos[0];
+                    if (leadPhoto) {
+                      return (
+                        <ArchivalMediaFrame className="mb-5 aspect-[4/3] overflow-hidden bg-[#0B090A]">
+                          <DirectPhotoImage
+                            asset={leadPhoto.asset}
+                            memory={mem}
+                            alt={leadPhoto.asset.caption || mem.title}
+                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                          />
+                        </ArchivalMediaFrame>
+                      );
+                    }
+                    if (leadVideo) {
+                      return (
+                        <ArchivalMediaFrame className="mb-5 aspect-[4/3] overflow-hidden bg-[#0B090A]">
+                          <DirectVideoPoster
+                            asset={leadVideo.asset}
+                            memory={mem}
+                            title={leadVideo.asset.caption || mem.title}
+                            language={language}
+                          />
+                        </ArchivalMediaFrame>
+                      );
+                    }
+                    return null;
+                  })()}
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[#D9B668]">
                     <span className="tabular-nums inline-flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5" aria-hidden="true" />

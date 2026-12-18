@@ -14,12 +14,21 @@ import {
   MapPin,
   RefreshCw,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
 import {
   getChapterMediaSummary,
   getChapterMoodLabel,
 } from '../components/ChronicleChaptersSection';
+import {
+  DirectMediaLightbox,
+  DirectPhotoImage,
+  DirectVideoPoster,
+  GalleryMediaEntry,
+  HoverExpandHint,
+  normalizeMemoryAssets,
+  sanitizePublicMediaText,
+} from '../components/MediaGalleryPrimitives';
 import { BOOK_CHAPTERS, STORY_INVENTORY } from '../data/chapters';
 import { COPY } from '../data/i18n';
 import { smoothScrollToTop } from '../hooks/useLenisScroll';
@@ -74,9 +83,55 @@ export function OurStoryView({
   } | null>(null);
   const [poeticLoading, setPoeticLoading] = useState<'poetic' | 'remix' | null>(null);
   const [poeticError, setPoeticError] = useState<string | null>(null);
+  const [chapterMediaFilter, setChapterMediaFilter] = useState<'all' | 'photo' | 'video'>(
+    'all'
+  );
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  const chapterMediaEntries = useMemo<GalleryMediaEntry[]>(() => {
+    const list: GalleryMediaEntry[] = [];
+    const seenKeys = new Set<string>();
+    for (const mem of linkedMemories) {
+      const normalized = normalizeMemoryAssets(mem);
+      for (const entry of normalized.all) {
+        const key =
+          entry.driveFileId ||
+          entry.asset.id ||
+          entry.asset.displayUrl ||
+          entry.asset.fileName;
+        if (key && !seenKeys.has(key)) {
+          seenKeys.add(key);
+          list.push(entry);
+        }
+      }
+    }
+    return list;
+  }, [linkedMemories]);
+
+  const visibleLightboxEntries = useMemo(() => {
+    if (chapterMediaFilter === 'all') return chapterMediaEntries;
+    return chapterMediaEntries.filter((e) => e.mediaKind === chapterMediaFilter);
+  }, [chapterMediaEntries, chapterMediaFilter]);
+
+  const openLightboxForAsset = (assetId: string) => {
+    const targetList =
+      visibleLightboxEntries.length > 0 ? visibleLightboxEntries : chapterMediaEntries;
+    const found = targetList.findIndex((e) => e.asset.id === assetId);
+    if (found >= 0) {
+      setLightboxIndex(found);
+      return;
+    }
+    setChapterMediaFilter('all');
+    const allIdx = chapterMediaEntries.findIndex((e) => e.asset.id === assetId);
+    if (allIdx >= 0) {
+      setLightboxIndex(allIdx);
+    }
+  };
 
   useEffect(() => {
     setPoeticError(null);
+    setChapterMediaFilter('all');
+    setLightboxIndex(null);
   }, [chapter.number, language]);
 
   const handleGeneratePoetic = async (mode: 'poetic' | 'remix') => {
@@ -522,35 +577,34 @@ export function OurStoryView({
                   </span>
                 </div>
 
-                {chapterMedia.totalMediaCount > 0 ? (
+                {chapterMediaEntries.length > 0 ? (
                   <div className="mt-3 grid grid-cols-4 gap-2">
-                    {chapterMedia.photos.slice(0, 4).map((photo) => (
+                    {chapterMediaEntries.slice(0, 4).map((entry) => (
                       <button
-                        key={photo.id}
+                        key={entry.asset.id}
                         type="button"
-                        onClick={jumpToChapterMedia}
-                        className="aspect-[4/3] overflow-hidden border border-[#1D1214]/15 bg-[#0B090A]/10"
+                        onClick={() => openLightboxForAsset(entry.asset.id)}
+                        className="group relative aspect-[4/3] overflow-hidden border border-[#1D1214]/15 bg-[#0B090A]/10"
                       >
-                        <img
-                          src={photo.displayUrl}
-                          alt={photo.caption || chapter.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
-                        />
+                        {entry.mediaKind === 'photo' ? (
+                          <DirectPhotoImage
+                            asset={entry.asset}
+                            memory={entry.memory}
+                            alt={entry.asset.caption || chapter.title}
+                            compact
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        ) : (
+                          <DirectVideoPoster
+                            asset={entry.asset}
+                            memory={entry.memory}
+                            title={entry.asset.caption || chapter.title}
+                            language={language}
+                            compact
+                          />
+                        )}
                       </button>
                     ))}
-                    {chapterMedia.photos.length === 0 &&
-                      chapterMedia.videos.slice(0, 2).map((vid) => (
-                        <button
-                          key={vid.id}
-                          type="button"
-                          onClick={jumpToChapterMedia}
-                          className="flex aspect-[4/3] items-center justify-center border border-[#1D1214]/15 bg-[#1D1214] text-[#E6CB8E]"
-                        >
-                          <Film className="h-5 w-5" aria-hidden="true" />
-                        </button>
-                      ))}
                   </div>
                 ) : (
                   <div className="mt-3 grid grid-cols-3 gap-2">
@@ -621,74 +675,174 @@ export function OurStoryView({
                     : '0 verified media · Awaiting Drive Sync'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('our-memories')}
-                className="text-xs font-medium text-[#521322] underline underline-offset-4 hover:text-[#1D1214]"
-              >
-                {language === 'ne' ? 'सम्झना ग्यालरी हेर्नुहोस्' : 'Open Visual Gallery'}
-              </button>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {chapterMediaEntries.length > 0 && (
+                  <div
+                    role="tablist"
+                    aria-label="Filter chapter media"
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    {(
+                      [
+                        {
+                          id: 'all',
+                          labelEn: 'All',
+                          labelNe: 'सबै',
+                          count: chapterMediaEntries.length,
+                        },
+                        {
+                          id: 'photo',
+                          labelEn: 'Photos',
+                          labelNe: 'तस्बिर',
+                          count: chapterMedia.photos.length,
+                        },
+                        {
+                          id: 'video',
+                          labelEn: 'Videos',
+                          labelNe: 'भिडियो',
+                          count: chapterMedia.videos.length,
+                        },
+                      ] as const
+                    ).map((tab) => {
+                      const active = chapterMediaFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => {
+                            setChapterMediaFilter(tab.id);
+                            setLightboxIndex(null);
+                          }}
+                          className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-[#521322] bg-[#521322] text-[#F6F1E7]'
+                              : 'border-[#521322]/25 bg-[#FFFFFF]/80 text-[#5B484B] hover:border-[#521322] hover:text-[#1D1214]'
+                          }`}
+                        >
+                          <span>{language === 'ne' ? tab.labelNe : tab.labelEn}</span>
+                          <span className="tabular-nums opacity-80">{tab.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('our-memories')}
+                  className="text-xs font-medium text-[#521322] underline underline-offset-4 hover:text-[#1D1214]"
+                >
+                  {language === 'ne' ? 'सम्झना ग्यालरी हेर्नुहोस्' : 'Open Visual Gallery'}
+                </button>
+              </div>
             </div>
 
             {linkedMemories.length > 0 ? (
               <div className="mt-6 space-y-6">
-                {linkedMemories.map((mem) => (
-                  <div
-                    key={mem.id}
-                    className="border border-[#1D1214]/15 bg-[#FFFFFF]/75 p-6"
-                  >
-                    <p className="text-xs text-[#5B484B]">
-                      <span className="tabular-nums">{mem.eventDate}</span>
-                      {mem.location ? ` · ${mem.location}` : ''}
-                    </p>
-                    <h4 className="font-display mt-1 text-xl text-[#1D1214]">
-                      {language === 'ne' && mem.titleNe ? mem.titleNe : mem.title}
-                    </h4>
-                    {(mem.description || mem.descriptionNe) && (
-                      <p className="mt-1.5 text-sm leading-relaxed text-[#5B484B]">
-                        {language === 'ne' && mem.descriptionNe
-                          ? mem.descriptionNe
-                          : mem.description}
-                      </p>
-                    )}
+                {linkedMemories.map((mem) => {
+                  const normalized = normalizeMemoryAssets(mem);
+                  const visiblePhotos =
+                    chapterMediaFilter === 'video' ? [] : normalized.photos;
+                  const visibleVideos =
+                    chapterMediaFilter === 'photo' ? [] : normalized.videos;
 
-                    {(mem.photos.length > 0 || mem.videos.length > 0) && (
+                  if (visiblePhotos.length === 0 && visibleVideos.length === 0) {
+                    return null;
+                  }
+
+                  const cleanTitle = sanitizePublicMediaText(
+                    language === 'ne' && mem.titleNe ? mem.titleNe : mem.title
+                  );
+                  const cleanDesc = sanitizePublicMediaText(
+                    language === 'ne' && mem.descriptionNe
+                      ? mem.descriptionNe
+                      : mem.description
+                  );
+
+                  return (
+                    <div
+                      key={mem.id}
+                      className="border border-[#1D1214]/15 bg-[#FFFFFF]/75 p-6"
+                    >
+                      <p className="text-xs text-[#5B484B]">
+                        <span className="tabular-nums">{mem.eventDate}</span>
+                        {mem.location ? ` · ${mem.location}` : ''}
+                      </p>
+                      <h4 className="font-display mt-1 text-xl text-[#1D1214]">
+                        {cleanTitle}
+                      </h4>
+                      {cleanDesc && (
+                        <p className="mt-1.5 text-sm leading-relaxed text-[#5B484B]">
+                          {cleanDesc}
+                        </p>
+                      )}
+
                       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                        {mem.photos.map((photo, pIdx) => (
-                          <ArchivalMediaFrame key={photo.id} delay={pIdx * 0.06}>
-                            <figure className="bg-[#0B090A]/5 p-2.5">
-                              <img
-                                src={photo.displayUrl}
-                                alt={photo.caption || mem.title}
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                className="max-h-80 w-full object-contain"
-                              />
-                              {photo.caption && (
-                                <figcaption className="font-display mt-2 px-1 text-xs italic text-[#5B484B]">
-                                  {photo.caption}
-                                </figcaption>
-                              )}
-                            </figure>
-                          </ArchivalMediaFrame>
-                        ))}
-                        {mem.videos.map((video) => (
-                          <ArchivalMediaFrame key={video.id}>
-                            <div className="bg-black p-1">
-                              <video
-                                src={video.displayUrl}
-                                controls
-                                preload="metadata"
-                                playsInline
-                                className="max-h-80 w-full bg-black"
-                              />
-                            </div>
-                          </ArchivalMediaFrame>
-                        ))}
+                        {visiblePhotos.map((entry, pIdx) => {
+                          const caption = sanitizePublicMediaText(entry.asset.caption);
+                          return (
+                            <ArchivalMediaFrame key={entry.asset.id} delay={pIdx * 0.05}>
+                              <figure className="group overflow-hidden border border-[#1D1214]/12 bg-[#0B090A]">
+                                <button
+                                  type="button"
+                                  onClick={() => openLightboxForAsset(entry.asset.id)}
+                                  className="relative block aspect-[4/3] w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-[#521322]"
+                                >
+                                  <DirectPhotoImage
+                                    asset={entry.asset}
+                                    memory={mem}
+                                    alt={caption || cleanTitle}
+                                    className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                                  />
+                                  <HoverExpandHint />
+                                </button>
+                                {caption && (
+                                  <figcaption className="font-display bg-[#FFFFFF] px-3 py-2 text-xs italic text-[#5B484B]">
+                                    {caption}
+                                  </figcaption>
+                                )}
+                              </figure>
+                            </ArchivalMediaFrame>
+                          );
+                        })}
+                        {visibleVideos.map((entry, vIdx) => {
+                          const caption = sanitizePublicMediaText(entry.asset.caption);
+                          return (
+                            <ArchivalMediaFrame key={entry.asset.id} delay={vIdx * 0.05}>
+                              <figure className="group overflow-hidden border border-[#1D1214]/12 bg-[#0B090A]">
+                                <button
+                                  type="button"
+                                  onClick={() => openLightboxForAsset(entry.asset.id)}
+                                  aria-label={
+                                    language === 'ne'
+                                      ? `भिडियो प्ले गर्नुहोस्: ${cleanTitle}`
+                                      : `Play video: ${cleanTitle}`
+                                  }
+                                  className="relative block aspect-[4/3] w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-[#521322]"
+                                >
+                                  <DirectVideoPoster
+                                    asset={entry.asset}
+                                    memory={mem}
+                                    title={caption || cleanTitle || entry.asset.fileName}
+                                    language={language}
+                                  />
+                                </button>
+                                {caption && (
+                                  <figcaption className="font-display bg-[#FFFFFF] px-3 py-2 text-xs italic text-[#5B484B]">
+                                    {caption}
+                                  </figcaption>
+                                )}
+                              </figure>
+                            </ArchivalMediaFrame>
+                          );
+                        })}
                       </div>
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div className="mt-4 border border-[#1D1214]/15 bg-[#FFFFFF]/55 p-6">
@@ -831,6 +985,17 @@ export function OurStoryView({
           </div>
         </aside>
       </section>
+
+      <DirectMediaLightbox
+        items={
+          visibleLightboxEntries.length > 0
+            ? visibleLightboxEntries
+            : chapterMediaEntries
+        }
+        activeIndex={lightboxIndex}
+        language={language}
+        onChangeIndex={setLightboxIndex}
+      />
     </div>
   );
 }
