@@ -585,6 +585,8 @@ export async function saveMemoryToFirestore(params: {
       originalUrl: p.originalUrl,
       fileName: p.fileName,
     };
+    if (p.driveFileId) clean.driveFileId = p.driveFileId;
+    if (p.mimeType) clean.mimeType = p.mimeType;
     if (p.displayStoragePath) clean.displayStoragePath = p.displayStoragePath;
     if (p.originalStoragePath) clean.originalStoragePath = p.originalStoragePath;
     if (p.caption) clean.caption = p.caption;
@@ -601,6 +603,8 @@ export async function saveMemoryToFirestore(params: {
       originalUrl: v.originalUrl,
       fileName: v.fileName,
     };
+    if (v.driveFileId) clean.driveFileId = v.driveFileId;
+    if (v.mimeType) clean.mimeType = v.mimeType;
     if (v.displayStoragePath) clean.displayStoragePath = v.displayStoragePath;
     if (v.originalStoragePath) clean.originalStoragePath = v.originalStoragePath;
     return clean;

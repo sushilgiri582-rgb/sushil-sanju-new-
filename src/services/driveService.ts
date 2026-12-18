@@ -218,10 +218,18 @@ export function isDriveFileAlreadyImported(
     (mem) =>
       mem.tags.includes(driveTag) ||
       mem.photos.some(
-        (p) => p.id === deterministicId || p.id.includes(file.id)
+        (p) =>
+          p.driveFileId === file.id ||
+          p.id === deterministicId ||
+          p.id.includes(file.id) ||
+          p.displayUrl?.includes(file.id)
       ) ||
       mem.videos.some(
-        (v) => v.id === deterministicId || v.id.includes(file.id)
+        (v) =>
+          v.driveFileId === file.id ||
+          v.id === deterministicId ||
+          v.id.includes(file.id) ||
+          v.displayUrl?.includes(file.id)
       )
   );
 }

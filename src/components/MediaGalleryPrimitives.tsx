@@ -21,6 +21,10 @@ export function extractDriveFileId(
   asset: MediaAsset,
   memory?: MemoryRecord
 ): string | null {
+  if (asset.driveFileId && /^[a-zA-Z0-9_-]{10,}$/.test(asset.driveFileId.trim())) {
+    return asset.driveFileId.trim();
+  }
+
   if (asset.id && asset.id.startsWith('drv_')) {
     const candidate = asset.id.slice(4).trim();
     if (/^[a-zA-Z0-9_-]{10,}$/.test(candidate)) {

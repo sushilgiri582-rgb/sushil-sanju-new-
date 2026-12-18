@@ -13,22 +13,14 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { MediaAsset, MemoryCategory, MemoryRecord } from '../types/story';
-import { processImageForArchive } from '../utils/mediaOptimizer';
 import {
-  downloadDriveMediaAsFile,
-  DriveAuthExpiredError,
   DriveFileItem,
   groupMatchedDriveItemsChronologically,
   matchDriveItemToStory,
   MatchedDriveMediaItem,
   scanDriveFolderTree,
 } from './driveService';
-import {
-  fetchOwnerMemories,
-  StagedPhotoUpload,
-  StagedVideoUpload,
-  uploadMemoryMediaBundle,
-} from './memoryService';
+import { fetchOwnerMemories } from './memoryService';
 
 export interface FailedDriveItem {
   fileId: string;
@@ -108,6 +100,48 @@ function timestampToIso(value: unknown): string {
   if (value instanceof Timestamp) return value.toDate().toISOString();
   if (typeof value === 'string') return value;
   return new Date().toISOString();
+}
+
+function buildDrivePhotoAsset(params: {
+  fileId: string;
+  fileName: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+}): MediaAsset {
+  const asset: MediaAsset = {
+    id: `drv_${params.fileId}`,
+    driveFileId: params.fileId,
+    type: 'photo',
+    mimeType: params.mimeType || 'image/jpeg',
+    displayUrl: `https://lh3.googleusercontent.com/d/${params.fileId}`,
+    originalUrl: `https://drive.google.com/thumbnail?id=${params.fileId}&sz=w1200`,
+    caption: params.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim(),
+    fileName: params.fileName,
+  };
+  if (typeof params.width === 'number' && params.width > 0) {
+    asset.width = params.width;
+  }
+  if (typeof params.height === 'number' && params.height > 0) {
+    asset.height = params.height;
+  }
+  return asset;
+}
+
+function buildDriveVideoAsset(params: {
+  fileId: string;
+  fileName: string;
+  mimeType?: string;
+}): MediaAsset {
+  return {
+    id: `drv_${params.fileId}`,
+    driveFileId: params.fileId,
+    type: 'video',
+    mimeType: params.mimeType || 'video/mp4',
+    displayUrl: `https://drive.google.com/file/d/${params.fileId}/preview`,
+    originalUrl: `https://drive.google.com/thumbnail?id=${params.fileId}&sz=w1200`,
+    fileName: params.fileName,
+  };
 }
 
 export async function fetchDriveReviewItems(
@@ -323,40 +357,43 @@ export async function saveDriveSyncReport(
   }
 }
 
-async function verifyAssetUrlReachable(url: string): Promise<boolean> {
+async function verifyPublishedMemoryInFirestore(
+  memoryId: string,
+  expectedPhotoIds: string[],
+  expectedVideoIds: string[]
+): Promise<boolean> {
+  const docPath = `memories/${memoryId}`;
   try {
-    const head = await fetch(url, { method: 'HEAD' });
-    if (head.ok) return true;
-    const rangeRes = await fetch(url, {
-      method: 'GET',
-      headers: { Range: 'bytes=0-32' },
-    });
-    return rangeRes.ok || rangeRes.status === 206;
-  } catch {
-    return false;
+    const snap = await getDoc(doc(db, 'memories', memoryId));
+    if (!snap.exists()) return false;
+    const data = snap.data() as Record<string, unknown>;
+    if (data.status !== 'published') return false;
+
+    const savedPhotos = Array.isArray(data.photos)
+      ? (data.photos as Array<Record<string, unknown>>)
+      : [];
+    const savedVideos = Array.isArray(data.videos)
+      ? (data.videos as Array<Record<string, unknown>>)
+      : [];
+
+    const photoIds = new Set(savedPhotos.map((p) => String(p.id || '')));
+    const videoIds = new Set(savedVideos.map((v) => String(v.id || '')));
+
+    const allPhotosSaved = expectedPhotoIds.every((id) => photoIds.has(id));
+    const allVideosSaved = expectedVideoIds.every((id) => videoIds.has(id));
+    return allPhotosSaved && allVideosSaved && (savedPhotos.length > 0 || savedVideos.length > 0);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, docPath);
   }
 }
 
-async function verifyPublishedMemoryInFirebase(
-  memoryId: string,
-  assets: MediaAsset[]
-): Promise<boolean> {
-  const snap = await getDoc(doc(db, 'memories', memoryId));
-  if (!snap.exists()) return false;
-  if (assets.length === 0) return false;
-  const sampleChecks = await Promise.all(
-    assets.map((asset) => verifyAssetUrlReachable(asset.displayUrl))
-  );
-  return sampleChecks.every(Boolean);
-}
-
 /**
- * Fully autonomous Google Drive -> Firebase Storage & Firestore sync pipeline:
- * 1. Recursively scans root folder and all subfolders.
- * 2. Globally deduplicates & checks existing Firebase memories.
+ * Autonomous Google Drive -> Cloud Firestore sync pipeline (Zero Firebase Storage):
+ * 1. Recursively scans root folder and all subfolders via Google Drive API.
+ * 2. Globally deduplicates & checks existing Cloud Firestore memories.
  * 3. Quarantines uncertain-date / unverified items in Needs Review (never guesses dates).
- * 4. Chronologically groups confident matches, optimizes images, uploads to Storage,
- *    publishes to Firestore, and verifies Storage URLs + Firestore documents.
+ * 4. Chronologically groups confident matches and saves scanned file IDs, names, dates,
+ *    chapters, and media types directly into Cloud Firestore for direct Google Drive rendering.
  */
 export async function runAutonomousDriveSync(params: {
   uid: string;
@@ -395,7 +432,7 @@ export async function runAutonomousDriveSync(params: {
     (label, foldersDone, discoveredMedia) => {
       onProgress?.({
         phase: 'scanning',
-        percent: Math.min(28, 6 + foldersDone * 3),
+        percent: Math.min(35, 6 + foldersDone * 4),
         label,
         foldersScanned: foldersDone,
         photosFound: discoveredMedia,
@@ -437,7 +474,7 @@ export async function runAutonomousDriveSync(params: {
 
   onProgress?.({
     phase: 'matching',
-    percent: 34,
+    percent: 42,
     label: `Matched ${allFiles.length} file(s) across ${tree.foldersScanned} folder(s). Organizing chronologically...`,
     foldersScanned: tree.foldersScanned,
     photosFound: tree.photos.length,
@@ -479,57 +516,109 @@ export async function runAutonomousDriveSync(params: {
       .toString(36)
       .slice(2, 6)}`;
 
-    const stagedPhotos: StagedPhotoUpload[] = [];
-    const stagedVideos: StagedVideoUpload[] = [];
+    const firestorePhotos: MediaAsset[] = [];
+    const firestoreVideos: MediaAsset[] = [];
     const batchTags: string[] = ['google-drive'];
 
-    for (let iIdx = 0; iIdx < batch.items.length; iIdx++) {
-      const entry = batch.items[iIdx];
-      const basePct =
-        35 + Math.round(((bIdx + iIdx / Math.max(1, batch.items.length)) / Math.max(1, batches.length)) * 55);
-
-      try {
-        onProgress?.({
-          phase: 'importing',
-          percent: Math.min(92, basePct),
-          label: `Downloading & optimizing ${entry.file.name} (${bIdx + 1}/${batches.length})...`,
-          foldersScanned: tree.foldersScanned,
-          photosFound: tree.photos.length,
-          videosFound: tree.videos.length,
-          importedSoFar:
-            alreadyImportedItems.length + newlyImportedPhotos + newlyImportedVideos,
-          needsReviewSoFar: reviewCandidates.length + failedItems.length,
-        });
-
-        const fileObj = await downloadDriveMediaAsFile(accessToken, entry.file);
-        const deterministicId = `drv_${entry.file.id}`;
-
-        if (entry.file.kind === 'photo') {
-          const processed = await processImageForArchive(fileObj);
-          stagedPhotos.push({
-            id: deterministicId,
-            caption: entry.file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+    for (const entry of batch.items) {
+      if (entry.file.kind === 'photo') {
+        firestorePhotos.push(
+          buildDrivePhotoAsset({
+            fileId: entry.file.id,
             fileName: entry.file.name,
-            width: processed.width,
-            height: processed.height,
-            originalFile: processed.originalFile,
-            displayBlob: processed.displayBlob,
-          });
-        } else if (entry.file.kind === 'video') {
-          stagedVideos.push({
-            id: deterministicId,
+            mimeType: entry.file.mimeType,
+            width: entry.file.width,
+            height: entry.file.height,
+          })
+        );
+      } else if (entry.file.kind === 'video') {
+        firestoreVideos.push(
+          buildDriveVideoAsset({
+            fileId: entry.file.id,
             fileName: entry.file.name,
-            originalFile: fileObj,
-          });
-        }
-
+            mimeType: entry.file.mimeType,
+          })
+        );
+      }
+      if (batchTags.length < 15) {
         batchTags.push(`drive:${entry.file.id}`);
-      } catch (err) {
-        if (err instanceof DriveAuthExpiredError) {
-          throw err;
-        }
-        const reason =
-          err instanceof Error ? err.message : 'Unable to process Drive media file.';
+      }
+    }
+
+    if (firestorePhotos.length === 0 && firestoreVideos.length === 0) {
+      continue;
+    }
+
+    const batchPct =
+      45 + Math.round(((bIdx + 0.5) / Math.max(1, batches.length)) * 48);
+
+    try {
+      onProgress?.({
+        phase: 'importing',
+        percent: Math.min(93, batchPct),
+        label: `Saving "${batch.title}" (${firestorePhotos.length} photo(s), ${firestoreVideos.length} video(s)) to Cloud Firestore...`,
+        foldersScanned: tree.foldersScanned,
+        photosFound: tree.photos.length,
+        videosFound: tree.videos.length,
+        importedSoFar:
+          alreadyImportedItems.length + newlyImportedPhotos + newlyImportedVideos,
+        needsReviewSoFar: reviewCandidates.length + failedItems.length,
+      });
+
+      await onSaveMemory({
+        memoryId,
+        isEdit: false,
+        title: batch.title,
+        eventDate: batch.eventDate,
+        eventTime: batch.eventTime,
+        location: batch.location,
+        category: batch.category,
+        description: '',
+        photos: firestorePhotos,
+        videos: firestoreVideos,
+        tags: Array.from(new Set(batchTags)).slice(0, 15),
+        status: 'published',
+        chapterNumber: batch.chapterNumber,
+      });
+
+      onProgress?.({
+        phase: 'verifying',
+        percent: Math.min(96, batchPct + 2),
+        label: `Verifying Cloud Firestore record for "${batch.title}"...`,
+        foldersScanned: tree.foldersScanned,
+        photosFound: tree.photos.length,
+        videosFound: tree.videos.length,
+        importedSoFar:
+          alreadyImportedItems.length + newlyImportedPhotos + newlyImportedVideos,
+        needsReviewSoFar: reviewCandidates.length + failedItems.length,
+      });
+
+      const verified = await verifyPublishedMemoryInFirestore(
+        memoryId,
+        firestorePhotos.map((p) => p.id),
+        firestoreVideos.map((v) => v.id)
+      );
+
+      if (!verified) {
+        throw new Error(
+          `Saved memory "${batch.title}" failed Cloud Firestore verification.`
+        );
+      }
+
+      newlyImportedPhotos += firestorePhotos.length;
+      newlyImportedVideos += firestoreVideos.length;
+      memoriesCreated += 1;
+
+      for (const entry of batch.items) {
+        newlyVerifiedIds.add(entry.file.id);
+        await removeDriveReviewItem(entry.file.id).catch(() => undefined);
+      }
+    } catch (batchErr) {
+      const reason =
+        batchErr instanceof Error
+          ? batchErr.message
+          : 'Cloud Firestore save or verification failed.';
+      for (const entry of batch.items) {
         failedItems.push({
           fileId: entry.file.id,
           fileName: entry.file.name,
@@ -547,116 +636,6 @@ export async function runAutonomousDriveSync(params: {
           suggestedCategory: entry.overrideCategory,
           suggestedLocation: entry.match.suggestedLocation,
         }).catch(() => undefined);
-      }
-    }
-
-    if (stagedPhotos.length === 0 && stagedVideos.length === 0) {
-      continue;
-    }
-
-    try {
-      const uploaded = await uploadMemoryMediaBundle({
-        uid,
-        memoryId,
-        status: 'published',
-        photos: stagedPhotos,
-        videos: stagedVideos,
-        onProgress: (subPct, subLabel) => {
-          const pct = Math.min(
-            95,
-            35 +
-              Math.round(
-                ((bIdx + subPct / 100) / Math.max(1, batches.length)) * 55
-              )
-          );
-          onProgress?.({
-            phase: 'importing',
-            percent: pct,
-            label: subLabel,
-            foldersScanned: tree.foldersScanned,
-            photosFound: tree.photos.length,
-            videosFound: tree.videos.length,
-            importedSoFar:
-              alreadyImportedItems.length + newlyImportedPhotos + newlyImportedVideos,
-            needsReviewSoFar: reviewCandidates.length + failedItems.length,
-          });
-        },
-      });
-
-      await onSaveMemory({
-        memoryId,
-        isEdit: false,
-        title: batch.title,
-        eventDate: batch.eventDate,
-        eventTime: batch.eventTime,
-        location: batch.location,
-        category: batch.category,
-        description: '',
-        photos: uploaded.photos,
-        videos: uploaded.videos,
-        tags: Array.from(new Set(batchTags)),
-        status: 'published',
-        chapterNumber: batch.chapterNumber,
-      });
-
-      onProgress?.({
-        phase: 'verifying',
-        percent: 96,
-        label: `Verifying Firebase Storage & Firestore record for "${batch.title}"...`,
-        foldersScanned: tree.foldersScanned,
-        photosFound: tree.photos.length,
-        videosFound: tree.videos.length,
-        importedSoFar:
-          alreadyImportedItems.length + newlyImportedPhotos + newlyImportedVideos,
-        needsReviewSoFar: reviewCandidates.length + failedItems.length,
-      });
-
-      const verified = await verifyPublishedMemoryInFirebase(memoryId, [
-        ...uploaded.photos,
-        ...uploaded.videos,
-      ]);
-
-      if (!verified) {
-        throw new Error(
-          `Uploaded memory "${batch.title}" failed public Storage/Firestore verification.`
-        );
-      }
-
-      newlyImportedPhotos += uploaded.photos.length;
-      newlyImportedVideos += uploaded.videos.length;
-      memoriesCreated += 1;
-
-      for (const p of uploaded.photos) {
-        const fid = p.id.startsWith('drv_') ? p.id.slice(4) : '';
-        if (fid) {
-          newlyVerifiedIds.add(fid);
-          await removeDriveReviewItem(fid).catch(() => undefined);
-        }
-      }
-      for (const v of uploaded.videos) {
-        const fid = v.id.startsWith('drv_') ? v.id.slice(4) : '';
-        if (fid) {
-          newlyVerifiedIds.add(fid);
-          await removeDriveReviewItem(fid).catch(() => undefined);
-        }
-      }
-    } catch (batchErr) {
-      const reason =
-        batchErr instanceof Error
-          ? batchErr.message
-          : 'Firebase upload or verification failed.';
-      for (const entry of batch.items) {
-        if (
-          stagedPhotos.some((p) => p.id === `drv_${entry.file.id}`) ||
-          stagedVideos.some((v) => v.id === `drv_${entry.file.id}`)
-        ) {
-          failedItems.push({
-            fileId: entry.file.id,
-            fileName: entry.file.name,
-            folderPath: entry.file.folderPath || entry.file.folderName || '',
-            reason,
-          });
-        }
       }
     }
   }
@@ -698,7 +677,7 @@ export async function runAutonomousDriveSync(params: {
   onProgress?.({
     phase: 'done',
     percent: 100,
-    label: `Verification complete: ${newlyImportedPhotos + newlyImportedVideos} new file(s) imported, ${duplicatesSkipped} duplicate(s) skipped, ${reviewItems.length} item(s) in Needs Review.`,
+    label: `Verification complete: ${newlyImportedPhotos + newlyImportedVideos} new Drive item(s) synced to Firestore, ${duplicatesSkipped} duplicate(s) skipped, ${reviewItems.length} item(s) in Needs Review.`,
     foldersScanned: tree.foldersScanned,
     photosFound: tree.photos.length,
     videosFound: tree.videos.length,
@@ -714,11 +693,11 @@ export async function runAutonomousDriveSync(params: {
 }
 
 /**
- * Resolves and publishes a single quarantined Needs Review item once Sushil confirms a real event date.
+ * Resolves and publishes a single quarantined Needs Review item directly into Cloud Firestore
+ * once Sushil confirms a real event date (zero Firebase Storage needed).
  */
 export async function resolveAndPublishDriveReviewItem(params: {
   uid: string;
-  accessToken: string;
   item: {
     fileId: string;
     fileName: string;
@@ -734,53 +713,32 @@ export async function resolveAndPublishDriveReviewItem(params: {
   };
   onSaveMemory: SaveMemoryCallback;
 }): Promise<void> {
-  const { uid, accessToken, item, onSaveMemory } = params;
+  const { item, onSaveMemory } = params;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(item.eventDate)) {
     throw new Error('Please choose a valid calendar date (YYYY-MM-DD).');
   }
 
-  const fileMeta: DriveFileItem = {
-    id: item.fileId,
-    name: item.fileName,
-    mimeType: item.mimeType,
-    kind: item.kind,
-    sizeBytes: item.sizeBytes ?? 0,
-    folderPath: item.folderPath,
-  };
-
-  const fileObj = await downloadDriveMediaAsFile(accessToken, fileMeta);
   const memoryId = `mem_drv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const deterministicId = `drv_${item.fileId}`;
-
-  const stagedPhotos: StagedPhotoUpload[] = [];
-  const stagedVideos: StagedVideoUpload[] = [];
+  const photos: MediaAsset[] = [];
+  const videos: MediaAsset[] = [];
 
   if (item.kind === 'photo') {
-    const processed = await processImageForArchive(fileObj);
-    stagedPhotos.push({
-      id: deterministicId,
-      caption: item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
-      fileName: item.fileName,
-      width: processed.width,
-      height: processed.height,
-      originalFile: processed.originalFile,
-      displayBlob: processed.displayBlob,
-    });
+    photos.push(
+      buildDrivePhotoAsset({
+        fileId: item.fileId,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+      })
+    );
   } else {
-    stagedVideos.push({
-      id: deterministicId,
-      fileName: item.fileName,
-      originalFile: fileObj,
-    });
+    videos.push(
+      buildDriveVideoAsset({
+        fileId: item.fileId,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+      })
+    );
   }
-
-  const uploaded = await uploadMemoryMediaBundle({
-    uid,
-    memoryId,
-    status: 'published',
-    photos: stagedPhotos,
-    videos: stagedVideos,
-  });
 
   await onSaveMemory({
     memoryId,
@@ -790,19 +748,20 @@ export async function resolveAndPublishDriveReviewItem(params: {
     location: item.location?.trim() || '',
     category: item.category || 'Other Memories',
     description: '',
-    photos: uploaded.photos,
-    videos: uploaded.videos,
+    photos,
+    videos,
     tags: ['google-drive', `drive:${item.fileId}`],
     status: 'published',
     chapterNumber: item.chapterNumber,
   });
 
-  const verified = await verifyPublishedMemoryInFirebase(memoryId, [
-    ...uploaded.photos,
-    ...uploaded.videos,
-  ]);
+  const verified = await verifyPublishedMemoryInFirestore(
+    memoryId,
+    photos.map((p) => p.id),
+    videos.map((v) => v.id)
+  );
   if (!verified) {
-    throw new Error(`Storage/Firestore verification failed for ${item.fileName}.`);
+    throw new Error(`Cloud Firestore verification failed for ${item.fileName}.`);
   }
 
   await removeDriveReviewItem(item.fileId);

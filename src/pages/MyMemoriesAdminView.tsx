@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
 import { DriveFolderImporter } from '../components/DriveFolderImporter';
+import { DirectPhotoImage } from '../components/MediaGalleryPrimitives';
 import { BOOK_CHAPTERS, DEFAULT_MEMORY_CATEGORIES } from '../data/chapters';
 import { DRIVE_MEDIA_FILE_IDS } from '../data/driveMediaReferences';
 import { smoothScrollToTop } from '../hooks/useLenisScroll';
@@ -703,11 +704,20 @@ export function MyMemoriesAdminView({
                         className="border border-[#D9B668]/20 bg-[#0B090A] p-3"
                       >
                         <div className="relative">
-                          <img
-                            src={photo.previewUrl}
-                            alt={photo.fileName}
-                            className="max-h-48 w-full object-contain"
-                          />
+                          {photo.existingAsset ? (
+                            <DirectPhotoImage
+                              asset={photo.existingAsset}
+                              alt={photo.fileName}
+                              className="max-h-48 w-full object-contain"
+                              fallbackClassName="flex h-36 w-full flex-col items-center justify-center bg-[#140C0E] p-3 text-center"
+                            />
+                          ) : (
+                            <img
+                              src={photo.previewUrl}
+                              alt={photo.fileName}
+                              className="max-h-48 w-full object-contain"
+                            />
+                          )}
                           <button
                             type="button"
                             aria-label={`Remove ${photo.fileName}`}
@@ -756,12 +766,24 @@ export function MyMemoriesAdminView({
                       key={vid.id}
                       className="border border-[#D9B668]/20 bg-[#0B090A] p-3"
                     >
-                      <video
-                        src={vid.previewUrl}
-                        controls
-                        preload="metadata"
-                        className="max-h-56 w-full bg-black"
-                      />
+                      {/drive\.google\.com\/file\/d\/.+\/preview/i.test(vid.previewUrl) ? (
+                        <div className="aspect-video w-full bg-black">
+                          <iframe
+                            src={vid.previewUrl}
+                            title={vid.fileName}
+                            allow="autoplay; fullscreen"
+                            allowFullScreen
+                            className="h-full w-full border-0"
+                          />
+                        </div>
+                      ) : (
+                        <video
+                          src={vid.previewUrl}
+                          controls
+                          preload="metadata"
+                          className="max-h-56 w-full bg-black"
+                        />
+                      )}
                       <div className="mt-2 flex items-center justify-between text-xs text-[#A8998C]">
                         <span className="truncate">
                           {vid.fileName} · {vid.sizeLabel}

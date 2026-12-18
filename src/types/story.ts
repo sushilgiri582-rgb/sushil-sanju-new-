@@ -59,7 +59,9 @@ export interface BookChapter {
 
 export interface MediaAsset {
   id: string;
+  driveFileId?: string;
   type: 'photo' | 'video';
+  mimeType?: string;
   displayUrl: string;
   originalUrl: string;
   displayStoragePath?: string;

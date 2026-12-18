@@ -227,7 +227,7 @@ export function DriveFolderImporter({
         if (newlyImportedTotal > 0) {
           setStatusNotice({
             type: 'success',
-            text: `Auto-Sync verified ${newlyImportedTotal} new file(s) (${result.report.newlyImportedPhotos} photos, ${result.report.newlyImportedVideos} videos) across ${result.report.foldersScanned} folder(s) and published them chronologically. ${result.report.duplicatesSkipped} duplicate(s) skipped; ${result.report.needsReviewCount} item(s) isolated in Needs Review.`,
+            text: `Auto-Sync verified ${newlyImportedTotal} new file(s) (${result.report.newlyImportedPhotos} photos, ${result.report.newlyImportedVideos} videos) across ${result.report.foldersScanned} folder(s) and saved them chronologically to Cloud Firestore. ${result.report.duplicatesSkipped} duplicate(s) skipped; ${result.report.needsReviewCount} item(s) isolated in Needs Review.`,
           });
         } else {
           setStatusNotice({
@@ -338,15 +338,8 @@ export function DriveFolderImporter({
     setPublishingReviewId(item.fileId);
     setStatusNotice(null);
     try {
-      let token = getDriveAccessToken();
-      if (!token) {
-        token = await connectGoogleDriveWithPopup();
-        setHasDriveToken(true);
-      }
-
       await resolveAndPublishDriveReviewItem({
         uid: ownerUser.uid,
-        accessToken: token,
         item: {
           fileId: item.fileId,
           fileName: item.fileName,
@@ -469,7 +462,7 @@ export function DriveFolderImporter({
               : 'Automatic Folder & Subfolder Media Importer'}
           </h2>
           <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-[#A8998C]">
-            Automatically crawls your shared Google Drive folder and every nested subfolder, deduplicates files, identifies verified capture dates and story chapters, publishes real media to Firebase Storage, and isolates uncertain dates in Needs Review.
+            Automatically scans your shared Google Drive folder and every nested subfolder, deduplicates files, identifies verified capture dates and story chapters, saves file IDs and media metadata directly to Cloud Firestore for direct photo and video playback, and isolates uncertain dates in Needs Review.
           </p>
         </div>
 
@@ -856,9 +849,12 @@ export function DriveFolderImporter({
                         </div>
 
                         <div className="relative flex h-36 w-full items-center justify-center overflow-hidden border border-[#D9B668]/15 bg-[#140C0E]">
-                          {item.thumbnailLink ? (
+                          {item.thumbnailLink || item.fileId ? (
                             <img
-                              src={item.thumbnailLink}
+                              src={
+                                item.thumbnailLink ||
+                                `https://drive.google.com/thumbnail?id=${item.fileId}&sz=w1200`
+                              }
                               alt={item.fileName}
                               referrerPolicy="no-referrer"
                               loading="lazy"
