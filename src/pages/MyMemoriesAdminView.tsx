@@ -29,6 +29,11 @@ import {
   StagedVideoUpload,
   uploadMemoryMediaBundle,
 } from '../services/memoryService';
+import {
+  DEVELOPER_IDENTITY,
+  DeveloperProfileData,
+} from '../services/developerProfileService';
+import { DeveloperFloralEmblem } from '../components/DeveloperFloralEmblem';
 import { Language, MemoryCategory, MemoryRecord } from '../types/story';
 import { formatFileSize, processImageForArchive } from '../utils/mediaOptimizer';
 
@@ -40,6 +45,12 @@ interface MyMemoriesAdminViewProps {
   memories: MemoryRecord[];
   customCategories: string[];
   driveSessionNonce: number;
+  developerProfile: DeveloperProfileData;
+  onUploadDeveloperPhoto: (
+    file: File,
+    onProgress?: (percent: number) => void
+  ) => Promise<void>;
+  onRemoveDeveloperPhoto: () => Promise<void>;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onAddCategory: (cat: string) => Promise<void>;
@@ -98,6 +109,9 @@ export function MyMemoriesAdminView({
   memories,
   customCategories,
   driveSessionNonce,
+  developerProfile,
+  onUploadDeveloperPhoto,
+  onRemoveDeveloperPhoto,
   onSignIn,
   onSignOut,
   onAddCategory,
@@ -109,7 +123,10 @@ export function MyMemoriesAdminView({
   const prefersReducedMotion = useReducedMotion();
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const devPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [devPhotoUploading, setDevPhotoUploading] = useState(false);
+  const [devPhotoProgress, setDevPhotoProgress] = useState<number | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -942,6 +959,145 @@ export function MyMemoriesAdminView({
 
           {/* Existing Memories Management Column */}
           <div className="space-y-6 lg:col-span-5">
+            {/* Developer Profile Portrait Manager */}
+            <div className="border border-[#D9B668]/25 bg-[#140C0E] p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-[11px] tracking-[0.2em] text-[#D9B668] uppercase">
+                    Developer Profile Portrait
+                  </p>
+                  <h2 className="font-display mt-1 text-2xl text-[#F6F1E7]">
+                    {DEVELOPER_IDENTITY.displayNameUpper}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#A8998C]">
+                    {DEVELOPER_IDENTITY.role}
+                  </p>
+                </div>
+                <DeveloperFloralEmblem className="h-11 w-11 shrink-0" />
+              </div>
+
+              <div className="mt-5 flex items-center gap-4">
+                <div className="h-20 w-20 shrink-0 overflow-hidden rounded-full border border-[#D9B668]/45 bg-[#0B090A] p-1">
+                  {developerProfile.photoUrl ? (
+                    <img
+                      src={developerProfile.photoUrl}
+                      alt={DEVELOPER_IDENTITY.name}
+                      className="h-full w-full rounded-full object-cover object-center"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center rounded-full border border-dashed border-[#D9B668]/35 bg-[#170B10] text-sm font-medium tracking-[0.14em] text-[#E6CB8E]">
+                      SG
+                    </div>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p className="text-xs leading-relaxed text-[#DFD5C3]">
+                    {developerProfile.photoUrl
+                      ? 'Your live Developer Profile portrait is published across the footer and /developer page.'
+                      : 'Currently showing the floral emblem placeholder. Upload your portrait anytime.'}
+                  </p>
+
+                  {devPhotoProgress !== null && (
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-full overflow-hidden bg-[#0B090A]">
+                        <div
+                          className="h-full bg-[#D9B668] transition-all duration-200"
+                          style={{ width: `${devPhotoProgress}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-[#D9B668]">
+                        Uploading portrait ({devPhotoProgress}%)...
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <input
+                ref={devPhotoInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setDevPhotoUploading(true);
+                  setDevPhotoProgress(0);
+                  setFeedback(null);
+                  try {
+                    await onUploadDeveloperPhoto(file, (pct) => setDevPhotoProgress(pct));
+                    setFeedback({
+                      type: 'success',
+                      text: 'Developer Profile portrait updated and published.',
+                    });
+                  } catch (err) {
+                    setFeedback({
+                      type: 'error',
+                      text:
+                        err instanceof Error
+                          ? err.message
+                          : 'Unable to upload developer portrait.',
+                    });
+                  } finally {
+                    setDevPhotoUploading(false);
+                    setDevPhotoProgress(null);
+                  }
+                }}
+              />
+
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  disabled={devPhotoUploading}
+                  onClick={() => devPhotoInputRef.current?.click()}
+                  className="inline-flex min-h-[40px] items-center gap-2 border border-[#D9B668]/45 bg-[#3B0D18] px-4 text-xs font-medium text-[#F6F1E7] transition-colors hover:border-[#D9B668] hover:bg-[#4E1422] disabled:opacity-50"
+                >
+                  <Camera className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                  <span>
+                    {devPhotoUploading
+                      ? 'Uploading...'
+                      : developerProfile.photoUrl
+                      ? 'Replace Profile Photo'
+                      : 'Upload Profile Photo'}
+                  </span>
+                </button>
+
+                {developerProfile.photoUrl && (
+                  <button
+                    type="button"
+                    disabled={devPhotoUploading}
+                    onClick={async () => {
+                      setDevPhotoUploading(true);
+                      setFeedback(null);
+                      try {
+                        await onRemoveDeveloperPhoto();
+                        setFeedback({
+                          type: 'success',
+                          text: 'Developer portrait removed. Placeholder restored.',
+                        });
+                      } catch (err) {
+                        setFeedback({
+                          type: 'error',
+                          text:
+                            err instanceof Error
+                              ? err.message
+                              : 'Unable to remove developer portrait.',
+                        });
+                      } finally {
+                        setDevPhotoUploading(false);
+                      }
+                    }}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 border border-red-500/35 px-3.5 text-xs text-red-300 transition-colors hover:border-red-400 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Remove Photo</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="border border-[#D9B668]/20 bg-[#140C0E] p-6">
               <h2 className="font-display text-2xl text-[#F6F1E7]">
                 Managed Memories ({memories.length})

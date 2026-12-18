@@ -292,5 +292,44 @@ service cloud.firestore {
 
       allow delete: if isValidId(reportId) && isOwner();
     }
+
+    // Validation Blueprint: Public Developer Profile (portrait metadata only)
+    function isValidDeveloperProfile(data) {
+      return data.keys().hasAll(['displayName', 'role', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'role', 'photoUrl', 'photoStoragePath', 'ownerId', 'updatedAt'])
+        && data.displayName is string && data.displayName == 'Sushil Giri'
+        && data.role is string && data.role == 'Website Creator & Developer'
+        && (!('photoUrl' in data) || (
+          data.photoUrl is string
+          && data.photoUrl.size() <= 1000
+          && (data.photoUrl == '' || data.photoUrl.matches('^https://.*'))
+        ))
+        && (!('photoStoragePath' in data) || (
+          data.photoStoragePath is string
+          && data.photoStoragePath.size() <= 300
+        ))
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.updatedAt is timestamp;
+    }
+
+    // Site profiles: Single public 'developer' portrait doc; list scraping disabled; owner-only write
+    match /siteProfiles/{profileId} {
+      allow get: if profileId == 'developer';
+      allow list: if false;
+
+      allow create: if profileId == 'developer'
+        && isOwner()
+        && isValidDeveloperProfile(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if profileId == 'developer'
+        && isOwner()
+        && isValidDeveloperProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if profileId == 'developer' && isOwner();
+    }
   }
 }

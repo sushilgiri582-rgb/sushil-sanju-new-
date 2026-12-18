@@ -19,6 +19,7 @@ import {
 } from './hooks/useLenisScroll';
 import { auth } from './lib/firebase';
 import { ChristmasGalaView } from './pages/ChristmasGalaView';
+import { DeveloperProfileView } from './pages/DeveloperProfileView';
 import { HomeView } from './pages/HomeView';
 import { MyFeelingsView } from './pages/MyFeelingsView';
 import { MyJourneyView } from './pages/MyJourneyView';
@@ -28,6 +29,13 @@ import { OurLettersView } from './pages/OurLettersView';
 import { OurMemoriesView } from './pages/OurMemoriesView';
 import { OurStoryView } from './pages/OurStoryView';
 import { SpecialMomentsView } from './pages/SpecialMomentsView';
+import {
+  DEVELOPER_IDENTITY,
+  DeveloperProfileData,
+  fetchDeveloperProfile,
+  removeDeveloperProfilePhoto,
+  uploadDeveloperProfilePhoto,
+} from './services/developerProfileService';
 import {
   clearDriveAccessToken,
   createCustomCategory,
@@ -61,10 +69,22 @@ function isPrivateAdminLocation(): boolean {
   );
 }
 
+function isDeveloperProfileLocation(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
+  return path === '/developer' || hash === '#/developer';
+}
+
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isPrivateAdminLocation());
-  const [preloaderDone, setPreloaderDone] = useState<boolean>(() => isPrivateAdminLocation());
+  const [isDeveloperRoute, setIsDeveloperRoute] = useState<boolean>(
+    () => !isPrivateAdminLocation() && isDeveloperProfileLocation()
+  );
+  const [preloaderDone, setPreloaderDone] = useState<boolean>(
+    () => isPrivateAdminLocation() || isDeveloperProfileLocation()
+  );
   const [language, setLanguage] = useState<Language>('en');
   const [activePage, setActivePage] = useState<PageId>('home');
   const [activeChapterNumber, setActiveChapterNumber] = useState<number>(1);
@@ -77,12 +97,14 @@ export default function App() {
     setCelebrationKey((k) => k + 1);
   }, []);
 
-  // Sync private admin route with browser back/forward and hash changes
+  // Sync private admin & developer profile routes with browser back/forward and hash changes
   useEffect(() => {
     const syncRoute = () => {
       const admin = isPrivateAdminLocation();
+      const developer = !admin && isDeveloperProfileLocation();
       setIsAdminRoute(admin);
-      if (admin) {
+      setIsDeveloperRoute(developer);
+      if (admin || developer) {
         setPreloaderDone(true);
       }
     };
@@ -98,6 +120,7 @@ export default function App() {
   useEffect(() => {
     if (
       !isAdminRoute &&
+      !isDeveloperRoute &&
       preloaderDone &&
       activePage === 'home' &&
       !homeWelcomeTriggeredRef.current
@@ -108,13 +131,13 @@ export default function App() {
       }, 450);
       return () => window.clearTimeout(timer);
     }
-  }, [isAdminRoute, preloaderDone, activePage]);
+  }, [isAdminRoute, isDeveloperRoute, preloaderDone, activePage]);
 
   // Smooth scrolling via Lenis + GSAP ScrollTrigger sync
   useLenisScroll(
     drawerOpen || !preloaderDone,
     prefersReducedMotion,
-    `${isAdminRoute ? 'admin' : activePage}-${activeChapterNumber}`
+    `${isAdminRoute ? 'admin' : isDeveloperRoute ? 'developer' : activePage}-${activeChapterNumber}`
   );
 
   // Firebase Auth & Data State
@@ -127,6 +150,12 @@ export default function App() {
   const [ownerMemories, setOwnerMemories] = useState<MemoryRecord[]>([]);
   const [customCategories, setCustomCategories] = useState<string[]>([]);
   const [hopes, setHopes] = useState<HopeNote[]>([]);
+  const [developerProfile, setDeveloperProfile] = useState<DeveloperProfileData>({
+    displayName: DEVELOPER_IDENTITY.name,
+    role: DEVELOPER_IDENTITY.role,
+    photoUrl: null,
+    photoStoragePath: null,
+  });
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -165,15 +194,19 @@ export default function App() {
     let mounted = true;
     const loadPublicData = async () => {
       try {
-        const [published, cats, hopeList] = await Promise.all([
+        const [published, cats, hopeList, devProf] = await Promise.all([
           fetchPublishedMemories(),
           fetchCategories(),
           fetchHopes(),
+          fetchDeveloperProfile().catch(() => null),
         ]);
         if (!mounted) return;
         setPublicMemories(published);
         setCustomCategories(cats);
         setHopes(hopeList);
+        if (devProf) {
+          setDeveloperProfile(devProf);
+        }
       } catch (err) {
         console.error('Public archive load warning:', err);
       }
@@ -193,15 +226,19 @@ export default function App() {
     return publicMemories;
   }, [ownerUser, ownerMemories, publicMemories]);
 
-  const exitAdminUrlIfNeeded = useCallback(() => {
-    if (isPrivateAdminLocation() && typeof window !== 'undefined') {
+  const exitSpecialUrlIfNeeded = useCallback(() => {
+    if (
+      (isPrivateAdminLocation() || isDeveloperProfileLocation()) &&
+      typeof window !== 'undefined'
+    ) {
       window.history.pushState(null, '', '/');
     }
     setIsAdminRoute(false);
+    setIsDeveloperRoute(false);
   }, []);
 
   const navigateTo = (page: PageId) => {
-    exitAdminUrlIfNeeded();
+    exitSpecialUrlIfNeeded();
     setActivePage(page);
     smoothScrollToTop(prefersReducedMotion ?? false);
     if (page === 'christmas-2027') {
@@ -209,8 +246,18 @@ export default function App() {
     }
   };
 
+  const openDeveloperProfile = () => {
+    if (typeof window !== 'undefined' && !isDeveloperProfileLocation()) {
+      window.history.pushState(null, '', '/developer');
+    }
+    setIsAdminRoute(false);
+    setIsDeveloperRoute(true);
+    setPreloaderDone(true);
+    smoothScrollToTop(prefersReducedMotion ?? false);
+  };
+
   const selectChapter = (chapterNumber: number) => {
-    exitAdminUrlIfNeeded();
+    exitSpecialUrlIfNeeded();
     setActiveChapterNumber(chapterNumber);
     setActivePage('our-story');
     smoothScrollToTop(prefersReducedMotion ?? false);
@@ -321,6 +368,29 @@ export default function App() {
     setHopes((prev) => [saved, ...prev]);
   };
 
+  const handleUploadDeveloperPhoto = async (
+    file: File,
+    onProgress?: (percent: number) => void
+  ) => {
+    if (!ownerUser) return;
+    const updated = await uploadDeveloperProfilePhoto(
+      ownerUser.uid,
+      file,
+      developerProfile.photoStoragePath,
+      onProgress
+    );
+    setDeveloperProfile(updated);
+  };
+
+  const handleRemoveDeveloperPhoto = async () => {
+    if (!ownerUser) return;
+    const updated = await removeDeveloperProfilePhoto(
+      ownerUser.uid,
+      developerProfile.photoStoragePath
+    );
+    setDeveloperProfile(updated);
+  };
+
   return (
     <div className="min-h-screen bg-[#0B090A] text-[#F6F1E7]">
       {!preloaderDone && (
@@ -377,6 +447,9 @@ export default function App() {
             memories={ownerMemories}
             customCategories={customCategories}
             driveSessionNonce={driveSessionNonce}
+            developerProfile={developerProfile}
+            onUploadDeveloperPhoto={handleUploadDeveloperPhoto}
+            onRemoveDeveloperPhoto={handleRemoveDeveloperPhoto}
             onSignIn={handleOwnerSignIn}
             onSignOut={handleOwnerSignOut}
             onAddCategory={handleAddCategory}
@@ -385,6 +458,22 @@ export default function App() {
             onTogglePublish={handleTogglePublish}
             onExitAdmin={() => navigateTo('home')}
           />
+        ) : isDeveloperRoute ? (
+          <AnimatePresence mode="wait" onExitComplete={() => refreshScrollTriggers()}>
+            <motion.div
+              key="developer-profile"
+              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -6 }}
+              transition={{ duration: 0.34, ease: PAGE_EASE }}
+            >
+              <DeveloperProfileView
+                language={language}
+                profile={developerProfile}
+                onBackToSite={() => navigateTo('home')}
+              />
+            </motion.div>
+          </AnimatePresence>
         ) : (
           <AnimatePresence mode="wait" onExitComplete={() => refreshScrollTriggers()}>
             <motion.div
@@ -476,7 +565,9 @@ export default function App() {
 
       <Footer
         language={language}
+        developerProfile={developerProfile}
         onNavigate={navigateTo}
+        onOpenDeveloperProfile={openDeveloperProfile}
         onToggleLanguage={setLanguage}
       />
     </div>
