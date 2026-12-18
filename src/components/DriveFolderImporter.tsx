@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  CheckSquare,
   CloudDownload,
   ExternalLink,
   Film,
@@ -12,7 +13,9 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
+  Wand2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BOOK_CHAPTERS } from '../data/chapters';
@@ -101,6 +104,91 @@ interface ReviewEditState {
   eventDate: string;
   category: string;
   chapterNumber: string;
+  feelingPreset?: string;
+}
+
+interface FeelingChapterPreset {
+  id: string;
+  label: string;
+  chapterNumber: number;
+  category: MemoryCategory;
+  titleSuggestion: string;
+}
+
+const FEELING_CHAPTER_PRESETS: FeelingChapterPreset[] = [
+  {
+    id: 'first-spark',
+    label: 'First Spark',
+    chapterNumber: 1,
+    category: 'First Meeting',
+    titleSuggestion: 'First Spark · Early Memory',
+  },
+  {
+    id: 'warm-moments',
+    label: 'Warm Moments',
+    chapterNumber: 4,
+    category: 'Romantic Moments',
+    titleSuggestion: 'Warm Moments Together',
+  },
+  {
+    id: 'missing-you',
+    label: 'Missing You',
+    chapterNumber: 14,
+    category: 'Airport and Long Distance',
+    titleSuggestion: 'Missing You Across Distance',
+  },
+  {
+    id: 'bittersweet',
+    label: 'Bittersweet',
+    chapterNumber: 16,
+    category: 'Important Conversations',
+    titleSuggestion: 'Bittersweet Moments & Reflection',
+  },
+  {
+    id: 'farewell',
+    label: 'Farewell',
+    chapterNumber: 13,
+    category: 'Airport and Long Distance',
+    titleSuggestion: 'Goodbye & Airport Keepsakes',
+  },
+  {
+    id: 'celebration',
+    label: 'Celebration',
+    chapterNumber: 9,
+    category: 'Birthdays',
+    titleSuggestion: 'Celebration & Special Milestone',
+  },
+  {
+    id: 'festivals',
+    label: 'Festivals & Colors',
+    chapterNumber: 6,
+    category: 'Festivals',
+    titleSuggestion: 'Holi & Festive Colors',
+  },
+  {
+    id: 'christmas-2027',
+    label: 'Christmas & 2027',
+    chapterNumber: 23,
+    category: 'New Year Memories',
+    titleSuggestion: 'Christmas & New Year 2027 Hope',
+  },
+];
+
+const VIDEO_FILENAME_REGEX = /\.(mov|mp4|m4v|webm|mkv|avi|3gp)$/i;
+
+function isReviewVideoItem(item: PersistedDriveReviewItem): boolean {
+  return (
+    item.kind === 'video' ||
+    /^video\//i.test(item.mimeType || '') ||
+    VIDEO_FILENAME_REGEX.test(item.fileName || '')
+  );
+}
+
+function isRawCameraFilenameTitle(title: string, fileName: string): boolean {
+  const cleanTitle = title.trim().toLowerCase();
+  const baseName = fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim().toLowerCase();
+  if (!cleanTitle || cleanTitle === baseName) return true;
+  return /^(img|vid|dsc|pxl|screenshot|mvimg|whatsapp|mov|mp4|photo|video)[ _-]?\d*/i.test(cleanTitle);
 }
 
 function formatDurationMs(ms?: number): string | null {
@@ -132,6 +220,10 @@ export function DriveFolderImporter({
   const [matchedItems, setMatchedItems] = useState<MatchedDriveMediaItem[]>([]);
   const [reviewItems, setReviewItems] = useState<PersistedDriveReviewItem[]>([]);
   const [reviewEdits, setReviewEdits] = useState<Record<string, ReviewEditState>>({});
+  const [selectedReviewIds, setSelectedReviewIds] = useState<Set<string>>(() => new Set());
+  const [bulkPresetId, setBulkPresetId] = useState<string>('');
+  const [bulkPublishing, setBulkPublishing] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number } | null>(null);
   const [publishingReviewId, setPublishingReviewId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<
     'review' | 'all' | 'photos' | 'videos' | 'imported'
@@ -343,7 +435,7 @@ export function DriveFolderImporter({
         item: {
           fileId: item.fileId,
           fileName: item.fileName,
-          kind: item.kind,
+          kind: isReviewVideoItem(item) ? 'video' : 'photo',
           mimeType: item.mimeType,
           sizeBytes: item.sizeBytes,
           folderPath: item.folderPath,
@@ -352,12 +444,19 @@ export function DriveFolderImporter({
           category: edit.category,
           chapterNumber: edit.chapterNumber ? Number(edit.chapterNumber) : undefined,
           location: item.suggestedLocation,
+          feelingTag: edit.feelingPreset,
         },
         onSaveMemory,
       });
 
       const nextReview = reviewItems.filter((r) => r.fileId !== item.fileId);
       setReviewItems(nextReview);
+      setSelectedReviewIds((prev) => {
+        if (!prev.has(item.fileId)) return prev;
+        const next = new Set(prev);
+        next.delete(item.fileId);
+        return next;
+      });
       setMatchedItems((prev) =>
         prev.map((m) =>
           m.file.id === item.fileId
@@ -411,11 +510,220 @@ export function DriveFolderImporter({
     }
   };
 
+  const applyFeelingPresetToItems = (fileIds: string[], presetId: string) => {
+    if (fileIds.length === 0) return;
+    if (!presetId) {
+      setReviewEdits((prev) => {
+        const next = { ...prev };
+        for (const fileId of fileIds) {
+          if (next[fileId]) {
+            next[fileId] = { ...next[fileId], feelingPreset: undefined };
+          }
+        }
+        return next;
+      });
+      return;
+    }
+
+    const preset = FEELING_CHAPTER_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+
+    setReviewEdits((prev) => {
+      const next = { ...prev };
+      for (const fileId of fileIds) {
+        const item = reviewItems.find((r) => r.fileId === fileId);
+        if (!item) continue;
+        const current = next[fileId] || {
+          title:
+            item.suggestedTitle ||
+            item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          eventDate: '',
+          category: item.suggestedCategory || allCategories[0] || 'Other Memories',
+          chapterNumber: item.suggestedChapter ? String(item.suggestedChapter) : '',
+        };
+        const shouldUseSuggestedTitle = isRawCameraFilenameTitle(
+          current.title,
+          item.fileName
+        );
+        next[fileId] = {
+          ...current,
+          feelingPreset: preset.id,
+          category: preset.category,
+          chapterNumber: String(preset.chapterNumber),
+          title: shouldUseSuggestedTitle ? preset.titleSuggestion : current.title,
+        };
+      }
+      return next;
+    });
+  };
+
+  const toggleReviewSelection = (fileId: string) => {
+    setSelectedReviewIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  };
+
+  const readyReviewItems = useMemo(
+    () =>
+      reviewItems.filter((item) =>
+        /^\d{4}-\d{2}-\d{2}$/.test(reviewEdits[item.fileId]?.eventDate || '')
+      ),
+    [reviewItems, reviewEdits]
+  );
+
+  const selectedReadyCount = useMemo(
+    () =>
+      reviewItems.filter(
+        (item) =>
+          selectedReviewIds.has(item.fileId) &&
+          /^\d{4}-\d{2}-\d{2}$/.test(reviewEdits[item.fileId]?.eventDate || '')
+      ).length,
+    [reviewItems, reviewEdits, selectedReviewIds]
+  );
+
+  const handlePublishSelected = async () => {
+    const selectedItems = reviewItems.filter((item) =>
+      selectedReviewIds.has(item.fileId)
+    );
+    if (selectedItems.length === 0) return;
+
+    const readyToPublish = selectedItems.filter((item) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(reviewEdits[item.fileId]?.eventDate || '')
+    );
+    const missingDateCount = selectedItems.length - readyToPublish.length;
+
+    if (readyToPublish.length === 0) {
+      setStatusNotice({
+        type: 'error',
+        text: 'Select a valid event date (YYYY-MM-DD) on at least one checked item before running Publish Selected.',
+      });
+      return;
+    }
+
+    setBulkPublishing(true);
+    setBulkProgress({ current: 0, total: readyToPublish.length });
+    setStatusNotice(null);
+
+    const publishedIds = new Set<string>();
+    const publishedDetails = new Map<string, { eventDate: string; title: string }>();
+    let publishedPhotos = 0;
+    let publishedVideos = 0;
+    const failedMessages: string[] = [];
+
+    try {
+      for (let idx = 0; idx < readyToPublish.length; idx++) {
+        const item = readyToPublish[idx];
+        const edit = reviewEdits[item.fileId];
+        setBulkProgress({ current: idx + 1, total: readyToPublish.length });
+
+        const kind = isReviewVideoItem(item) ? 'video' : 'photo';
+        try {
+          await resolveAndPublishDriveReviewItem({
+            uid: ownerUser.uid,
+            item: {
+              fileId: item.fileId,
+              fileName: item.fileName,
+              kind,
+              mimeType: item.mimeType,
+              sizeBytes: item.sizeBytes,
+              folderPath: item.folderPath,
+              title: edit.title,
+              eventDate: edit.eventDate,
+              category: edit.category,
+              chapterNumber: edit.chapterNumber
+                ? Number(edit.chapterNumber)
+                : undefined,
+              location: item.suggestedLocation,
+              feelingTag: edit.feelingPreset,
+            },
+            onSaveMemory,
+          });
+          publishedIds.add(item.fileId);
+          publishedDetails.set(item.fileId, {
+            eventDate: edit.eventDate,
+            title: edit.title,
+          });
+          if (kind === 'video') publishedVideos += 1;
+          else publishedPhotos += 1;
+        } catch (err) {
+          failedMessages.push(
+            `${item.fileName}: ${err instanceof Error ? err.message : 'publish failed'}`
+          );
+        }
+      }
+
+      if (publishedIds.size > 0) {
+        const nextReview = reviewItems.filter((r) => !publishedIds.has(r.fileId));
+        setReviewItems(nextReview);
+        setSelectedReviewIds((prev) => {
+          const next = new Set(prev);
+          for (const id of publishedIds) next.delete(id);
+          return next;
+        });
+        setMatchedItems((prev) =>
+          prev.map((m) => {
+            const info = publishedDetails.get(m.file.id);
+            return info
+              ? {
+                  ...m,
+                  overrideDate: info.eventDate,
+                  overrideTitle: info.title,
+                  match: { ...m.match, alreadyImported: true, needsReview: false },
+                }
+              : m;
+          })
+        );
+
+        if (report) {
+          const updatedReport = await saveDriveSyncReport(ownerUser.uid, {
+            ...report,
+            totalPhotosImported: report.totalPhotosImported + publishedPhotos,
+            totalVideosImported: report.totalVideosImported + publishedVideos,
+            totalImported: report.totalImported + publishedIds.size,
+            newlyImportedPhotos: report.newlyImportedPhotos + publishedPhotos,
+            newlyImportedVideos: report.newlyImportedVideos + publishedVideos,
+            memoriesCreated: report.memoriesCreated + publishedIds.size,
+            needsReviewCount: nextReview.length,
+          });
+          setReport(updatedReport);
+        }
+      }
+
+      if (failedMessages.length > 0) {
+        setStatusNotice({
+          type: 'error',
+          text: `Published ${publishedIds.size} item(s), but ${failedMessages.length} failed (${failedMessages[0]}).`,
+        });
+      } else {
+        const remainderNote =
+          missingDateCount > 0
+            ? ` ${missingDateCount} checked item(s) still awaiting an event date were kept in Needs Review.`
+            : '';
+        setStatusNotice({
+          type: 'success',
+          text: `Published ${publishedIds.size} selected item(s) (${publishedPhotos} photos, ${publishedVideos} videos) directly to Cloud Firestore.${remainderNote}`,
+        });
+      }
+    } finally {
+      setBulkPublishing(false);
+      setBulkProgress(null);
+    }
+  };
+
   const handleDismissReviewItem = async (fileId: string) => {
     try {
       await removeDriveReviewItem(fileId);
       const nextReview = reviewItems.filter((r) => r.fileId !== fileId);
       setReviewItems(nextReview);
+      setSelectedReviewIds((prev) => {
+        if (!prev.has(fileId)) return prev;
+        const next = new Set(prev);
+        next.delete(fileId);
+        return next;
+      });
       if (report) {
         const updatedReport = await saveDriveSyncReport(ownerUser.uid, {
           ...report,
@@ -811,11 +1119,130 @@ export function DriveFolderImporter({
             reviewItems.length > 0 ? (
               <div className="space-y-4">
                 <p className="text-xs leading-relaxed text-amber-200/90">
-                  These files had missing capture dates in EXIF, filename, or subfolder names (or encountered a file error), so they were safely held out of the public timeline instead of guessing dates. Confirm a date below to publish one directly, or dismiss it.
+                  These files had missing capture dates in EXIF, filename, or subfolder names (or encountered a sync note), so they were safely held out of the public timeline instead of guessing dates. Preview videos directly, pick a Quick Fill Feeling & Chapter preset, set the real date, and publish individually or in bulk.
                 </p>
 
-                <div className="grid max-h-[580px] gap-4 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                {/* Bulk Selection & Publish Selected Toolbar */}
+                <div className="flex flex-col gap-3 border border-[#D9B668]/25 bg-[#0B090A] p-3.5 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedReviewIds.size === reviewItems.length) {
+                          setSelectedReviewIds(new Set());
+                        } else {
+                          setSelectedReviewIds(new Set(reviewItems.map((r) => r.fileId)));
+                        }
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 border border-[#D9B668]/30 px-3 text-[#DFD5C3] transition-colors hover:border-[#D9B668] hover:text-[#F6F1E7]"
+                    >
+                      {selectedReviewIds.size === reviewItems.length ? (
+                        <CheckSquare className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                      ) : (
+                        <Square className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                      )}
+                      <span>
+                        {selectedReviewIds.size === reviewItems.length
+                          ? 'Unselect All'
+                          : `Select All (${reviewItems.length})`}
+                      </span>
+                    </button>
+
+                    {readyReviewItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedReviewIds(
+                            new Set(readyReviewItems.map((r) => r.fileId))
+                          )
+                        }
+                        className="inline-flex min-h-[34px] items-center border border-[#D9B668]/25 px-3 text-[#E6CB8E] transition-colors hover:border-[#D9B668]"
+                      >
+                        Select Dated ({readyReviewItems.length})
+                      </button>
+                    )}
+
+                    {selectedReviewIds.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedReviewIds(new Set())}
+                        className="min-h-[34px] px-2 text-[#A8998C] hover:text-[#F6F1E7]"
+                      >
+                        Clear
+                      </button>
+                    )}
+
+                    <span className="tabular-nums text-[11px] text-[#A8998C]">
+                      {selectedReviewIds.size} selected
+                      {selectedReviewIds.size > 0
+                        ? ` (${selectedReadyCount} with date)`
+                        : ''}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={bulkPresetId}
+                        onChange={(e) => setBulkPresetId(e.target.value)}
+                        aria-label="Bulk Quick Fill Feeling and Chapter preset"
+                        className="min-h-[34px] border border-[#D9B668]/25 bg-[#140C0E] px-2.5 text-xs text-[#DFD5C3] focus:border-[#D9B668] focus:outline-none"
+                      >
+                        <option value="">Quick Fill Feeling &amp; Chapter...</option>
+                        {FEELING_CHAPTER_PRESETS.map((preset) => (
+                          <option key={preset.id} value={preset.id}>
+                            {preset.label} · Ch. {String(preset.chapterNumber).padStart(2, '0')}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!bulkPresetId || selectedReviewIds.size === 0 || bulkPublishing}
+                        onClick={() =>
+                          applyFeelingPresetToItems(
+                            Array.from(selectedReviewIds),
+                            bulkPresetId
+                          )
+                        }
+                        className="inline-flex min-h-[34px] items-center gap-1.5 border border-[#D9B668]/35 bg-[#3B0D18]/70 px-3 text-xs text-[#E6CB8E] transition-colors hover:border-[#D9B668] disabled:opacity-40"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Apply to Selected</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={
+                        bulkPublishing ||
+                        publishingReviewId !== null ||
+                        selectedReviewIds.size === 0
+                      }
+                      onClick={() => void handlePublishSelected()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 bg-[#D9B668] px-4 text-xs font-semibold text-[#0B090A] transition-colors hover:bg-[#E6CB8E] disabled:opacity-45"
+                    >
+                      {bulkPublishing ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {bulkProgress
+                          ? `Publishing ${bulkProgress.current}/${bulkProgress.total}...`
+                          : `Publish Selected${
+                              selectedReviewIds.size > 0
+                                ? ` (${selectedReadyCount}/${selectedReviewIds.size})`
+                                : ''
+                            }`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid max-h-[680px] gap-4 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
                   {reviewItems.map((item) => {
+                    const isVideo = isReviewVideoItem(item);
+                    const isSelected = selectedReviewIds.has(item.fileId);
                     const edit = reviewEdits[item.fileId] || {
                       title: item.suggestedTitle || item.fileName,
                       eventDate: '',
@@ -829,12 +1256,26 @@ export function DriveFolderImporter({
                     return (
                       <div
                         key={item.fileId}
-                        className="flex flex-col border border-amber-400/40 bg-[#0B090A] p-3.5"
+                        className={`flex flex-col border bg-[#0B090A] p-3.5 transition-colors ${
+                          isSelected
+                            ? 'border-[#D9B668] shadow-[0_0_0_1px_rgba(217,182,104,0.3)]'
+                            : 'border-amber-400/40'
+                        }`}
                       >
                         <div className="flex items-start justify-between gap-2 pb-2">
-                          <span className="line-clamp-1 break-all text-xs font-medium text-[#F6F1E7]">
-                            {item.fileName}
-                          </span>
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              disabled={bulkPublishing || isPublishing}
+                              onChange={() => toggleReviewSelection(item.fileId)}
+                              aria-label={`Select ${item.fileName}`}
+                              className="h-4 w-4 shrink-0 accent-[#D9B668]"
+                            />
+                            <span className="line-clamp-1 break-all text-xs font-medium text-[#F6F1E7]">
+                              {item.fileName}
+                            </span>
+                          </label>
                           {item.webViewLink && (
                             <a
                               href={item.webViewLink}
@@ -848,31 +1289,59 @@ export function DriveFolderImporter({
                           )}
                         </div>
 
-                        <div className="relative flex h-36 w-full items-center justify-center overflow-hidden border border-[#D9B668]/15 bg-[#140C0E]">
-                          {item.thumbnailLink || item.fileId ? (
+                        {/* Metadata badges cleanly above the player/thumbnail so playback controls stay unobstructed */}
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                          <span className="inline-flex items-center gap-1 border border-[#D9B668]/25 bg-[#140C0E] px-1.5 py-0.5 tracking-wider text-[#D9B668] uppercase">
+                            {isVideo ? (
+                              <Film className="h-2.5 w-2.5" aria-hidden="true" />
+                            ) : (
+                              <Camera className="h-2.5 w-2.5" aria-hidden="true" />
+                            )}
+                            <span>{isVideo ? 'Video Preview' : 'Photo'}</span>
+                          </span>
+
+                          <div className="flex items-center gap-1.5">
+                            {typeof item.sizeBytes === 'number' && item.sizeBytes > 0 && (
+                              <span className="tabular-nums bg-[#140C0E] px-1.5 py-0.5 text-[#DFD5C3]">
+                                {formatFileSize(item.sizeBytes)}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 border border-amber-400/50 bg-[#140C0E] px-1.5 py-0.5 text-amber-200">
+                              <AlertTriangle className="h-2.5 w-2.5" />
+                              {item.status === 'failed' ? 'Import Failed' : 'Needs Date'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Embedded Drive preview player on video cards, direct photo thumbnail on image cards */}
+                        <div className="relative flex h-44 w-full items-center justify-center overflow-hidden border border-[#D9B668]/15 bg-[#140C0E]">
+                          {isVideo ? (
+                            <iframe
+                              src={`https://drive.google.com/file/d/${item.fileId}/preview`}
+                              title={`Preview ${item.fileName}`}
+                              allow="autoplay; fullscreen; encrypted-media"
+                              allowFullScreen
+                              loading="lazy"
+                              className="h-full w-full border-0 bg-black"
+                            />
+                          ) : item.thumbnailLink || item.fileId ? (
                             <img
                               src={
                                 item.thumbnailLink ||
-                                `https://drive.google.com/thumbnail?id=${item.fileId}&sz=w1200`
+                                `https://lh3.googleusercontent.com/d/${item.fileId}`
                               }
                               alt={item.fileName}
                               referrerPolicy="no-referrer"
                               loading="lazy"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                const fallback = `https://drive.google.com/thumbnail?id=${item.fileId}&sz=w1200`;
+                                if (img.src !== fallback) img.src = fallback;
+                              }}
                               className="h-full w-full object-contain"
                             />
-                          ) : item.kind === 'video' ? (
-                            <Film className="h-7 w-7 text-[#D9B668]" aria-hidden="true" />
                           ) : (
                             <Camera className="h-7 w-7 text-[#D9B668]" aria-hidden="true" />
-                          )}
-                          <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 border border-amber-400/50 bg-[#0B090A]/90 px-2 py-0.5 text-[10px] text-amber-200">
-                            <AlertTriangle className="h-2.5 w-2.5" />
-                            {item.status === 'failed' ? 'Import Failed' : 'Needs Date'}
-                          </span>
-                          {typeof item.sizeBytes === 'number' && item.sizeBytes > 0 && (
-                            <span className="tabular-nums absolute bottom-1.5 left-1.5 bg-[#0B090A]/85 px-1.5 py-0.5 text-[10px] text-[#DFD5C3]">
-                              {formatFileSize(item.sizeBytes)}
-                            </span>
                           )}
                         </div>
 
@@ -886,6 +1355,26 @@ export function DriveFolderImporter({
                         )}
 
                         <div className="mt-3 space-y-2 text-[11px]">
+                          {/* Per-card Quick Fill Feeling & Chapter Preset Selector */}
+                          <div className="flex items-center gap-1.5">
+                            <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#D9B668]" aria-hidden="true" />
+                            <select
+                              value={edit.feelingPreset || ''}
+                              onChange={(e) =>
+                                applyFeelingPresetToItems([item.fileId], e.target.value)
+                              }
+                              aria-label={`Quick Fill Feeling and Chapter for ${item.fileName}`}
+                              className="min-h-[32px] w-full border border-[#D9B668]/35 bg-[#1B0C12] px-2 text-[#E6CB8E] focus:border-[#D9B668] focus:outline-none"
+                            >
+                              <option value="">Quick Fill Feeling &amp; Chapter...</option>
+                              {FEELING_CHAPTER_PRESETS.map((preset) => (
+                                <option key={preset.id} value={preset.id}>
+                                  {preset.label} · Ch. {String(preset.chapterNumber).padStart(2, '0')}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
                           <input
                             type="text"
                             value={edit.title}
@@ -957,7 +1446,7 @@ export function DriveFolderImporter({
                         <div className="mt-3 flex gap-2">
                           <button
                             type="button"
-                            disabled={isPublishing || !edit.eventDate}
+                            disabled={bulkPublishing || isPublishing || !edit.eventDate}
                             onClick={() => void handlePublishReviewItem(item)}
                             className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 bg-[#D9B668] px-3 text-[11px] font-semibold text-[#0B090A] transition-colors hover:bg-[#E6CB8E] disabled:opacity-45"
                           >
@@ -971,7 +1460,7 @@ export function DriveFolderImporter({
 
                           <button
                             type="button"
-                            disabled={isPublishing}
+                            disabled={bulkPublishing || isPublishing}
                             onClick={() => void handleDismissReviewItem(item.fileId)}
                             aria-label={`Dismiss ${item.fileName} from review`}
                             className="inline-flex min-h-[34px] items-center justify-center border border-[#D9B668]/25 px-2.5 text-[#A8998C] hover:border-red-400/50 hover:text-red-300"

@@ -710,6 +710,7 @@ export async function resolveAndPublishDriveReviewItem(params: {
     category: MemoryCategory;
     chapterNumber?: number;
     location?: string;
+    feelingTag?: string;
   };
   onSaveMemory: SaveMemoryCallback;
 }): Promise<void> {
@@ -740,6 +741,11 @@ export async function resolveAndPublishDriveReviewItem(params: {
     );
   }
 
+  const tags = ['google-drive', `drive:${item.fileId}`];
+  if (item.feelingTag?.trim()) {
+    tags.push(`feeling:${item.feelingTag.trim().slice(0, 40)}`);
+  }
+
   await onSaveMemory({
     memoryId,
     isEdit: false,
@@ -750,7 +756,7 @@ export async function resolveAndPublishDriveReviewItem(params: {
     description: '',
     photos,
     videos,
-    tags: ['google-drive', `drive:${item.fileId}`],
+    tags,
     status: 'published',
     chapterNumber: item.chapterNumber,
   });
