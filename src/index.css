@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+:root {
+  --bg-midnight: #0b090a;
+  --bg-burgundy-deep: #24070e;
+  --bg-burgundy: #3b0d18;
+  --bg-burgundy-soft: #4e1422;
+  --surface-paper: #f5efe4;
+  --surface-cream: #ebe1d0;
+  --ink-paper: #1d1214;
+  --ink-muted: #5b484b;
+  --text-ivory: #f6f1e7;
+  --text-cream: #dfd5c3;
+  --text-muted-dark: #a8998c;
+  --accent-gold: #d9b668;
+  --accent-gold-soft: #e6cb8e;
+  --hairline-dark: rgba(217, 182, 104, 0.22);
+  --hairline-light: rgba(29, 18, 20, 0.14);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg-midnight);
+    color: var(--text-ivory);
+    font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  }
+
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+
+  .lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+
+  .lenis.lenis-smooth [data-lenis-prevent] {
+    overscroll-behavior: contain;
+  }
+
+  .lenis.lenis-stopped {
+    overflow: hidden;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-color: var(--bg-midnight);
+    color: var(--text-ivory);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-display {
+  font-family: "Cormorant Garamond", "Noto Serif Devanagari", Georgia, serif;
+}
+
+.font-nepali {
+  font-family: "Noto Serif Devanagari", "Noto Sans Devanagari", serif;
+}
+
+.font-sans-editorial {
+  font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Subtle cinematic film texture and atmospheric depth */
+.cinema-grain {
+  background-image: radial-gradient(rgba(246, 241, 231, 0.045) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+
+.cinema-vignette {
+  background: radial-gradient(circle at 50% 42%, transparent 38%, rgba(11, 9, 10, 0.78) 100%);
+}
+
+.gold-hairline {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(217, 182, 104, 0.55) 50%, transparent 100%);
+}
+
+/* Custom subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0b090a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(217, 182, 104, 0.28);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(217, 182, 104, 0.52);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

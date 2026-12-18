@@ -1,0 +1,8 @@
+{
+  "name": "Our Story — Sushil & Sanju",
+  "description": "Two Hearts, One Journey · Christmas & New Year 2027 Edition — A luxury cinematic relationship documentary preserving real memories, letters, timelines, and milestones.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

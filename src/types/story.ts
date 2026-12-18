@@ -1,0 +1,99 @@
+export type Language = 'en' | 'ne';
+
+export type PageId =
+  | 'home'
+  | 'our-story'
+  | 'our-journey'
+  | 'our-memories'
+  | 'special-moments'
+  | 'our-letters'
+  | 'my-feelings'
+  | 'my-journey'
+  | 'christmas-2027';
+
+export type MemoryCategory =
+  | 'First Meeting'
+  | 'Romantic Moments'
+  | 'Travel and Adventures'
+  | 'Birthdays'
+  | 'Festivals'
+  | 'Special Gifts'
+  | 'Letters'
+  | 'Family Memories'
+  | "Valentine's Day"
+  | 'Airport and Long Distance'
+  | 'Important Conversations'
+  | 'New Year Memories'
+  | 'Other Memories'
+  | string;
+
+export interface StoryInventoryItem {
+  id: string;
+  eventTitle: string;
+  eventTitleNe?: string;
+  dateDisplay: string;
+  isApproximateDate: boolean;
+  location: string;
+  sourceReference: string;
+  importantDetails: string;
+  importantDetailsNe?: string;
+  relatedMediaIds: string[];
+  proposedChapterNumber: number;
+  category: MemoryCategory;
+}
+
+export interface BookChapter {
+  number: number;
+  slug: string;
+  title: string;
+  titleNe: string;
+  era: string;
+  dateDisplay?: string;
+  location?: string;
+  nepaliExpression?: string;
+  paragraphs: string[];
+  paragraphsNe?: string[];
+  isVerifiedFromSource: boolean;
+  sourceReference?: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  type: 'photo' | 'video';
+  displayUrl: string;
+  originalUrl: string;
+  displayStoragePath?: string;
+  originalStoragePath?: string;
+  caption?: string;
+  captionNe?: string;
+  width?: number;
+  height?: number;
+  fileName: string;
+}
+
+export interface MemoryRecord {
+  id: string;
+  ownerId?: string;
+  title: string;
+  titleNe?: string;
+  eventDate: string;
+  eventTime?: string;
+  location: string;
+  category: MemoryCategory;
+  description: string;
+  descriptionNe?: string;
+  photos: MediaAsset[];
+  videos: MediaAsset[];
+  tags: string[];
+  status: 'draft' | 'published';
+  chapterNumber?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HopeNote {
+  id: string;
+  author: 'Sushil' | 'Sanju';
+  message: string;
+  createdAt: string;
+}

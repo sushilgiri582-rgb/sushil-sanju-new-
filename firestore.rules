@@ -1,0 +1,296 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Owner check: strictly requires verified email matching owner OR verified admin doc
+    function isOwner() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'sushilgiri582@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Validation Blueprint: Memory
+    function isValidMemory(data) {
+      return data.keys().hasAll(['title', 'eventDate', 'category', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'titleNe', 'eventDate', 'eventTime', 'location',
+          'category', 'description', 'descriptionNe', 'photos', 'videos',
+          'tags', 'status', 'chapterNumber', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('titleNe' in data) || (data.titleNe is string && data.titleNe.size() <= 200))
+        && data.eventDate is string && data.eventDate.size() == 10 && data.eventDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (!('eventTime' in data) || (data.eventTime is string && data.eventTime.size() <= 10))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 140))
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && (!('description' in data) || (data.description is string && data.description.size() <= 8000))
+        && (!('descriptionNe' in data) || (data.descriptionNe is string && data.descriptionNe.size() <= 8000))
+        && (!('photos' in data) || (
+          data.photos is list && data.photos.size() <= 25 &&
+          (data.photos.size() == 0 || data.photos[0] is map)
+        ))
+        && (!('videos' in data) || (
+          data.videos is list && data.videos.size() <= 10 &&
+          (data.videos.size() == 0 || data.videos[0] is map)
+        ))
+        && (!('tags' in data) || (
+          data.tags is list && data.tags.size() <= 15 &&
+          (data.tags.size() == 0 || data.tags[0] is string)
+        ))
+        && data.status in ['draft', 'published']
+        && (!('chapterNumber' in data) || (data.chapterNumber is int && data.chapterNumber >= 1 && data.chapterNumber <= 23))
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Category
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['name', 'ownerId', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: AdminProfile
+    function isValidAdminProfile(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'role', 'displayName', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email == 'sushilgiri582@gmail.com' && data.email.size() <= 160
+        && data.role == 'owner'
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: HopeNote (2027 shared reflection)
+    function isValidHopeNote(data) {
+      return data.keys().hasAll(['author', 'message', 'createdAt'])
+        && data.keys().hasOnly(['author', 'message', 'createdAt'])
+        && data.author in ['Sushil', 'Sanju']
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    // Connection health check document (read-only)
+    match /test/connection {
+      allow get: if true;
+      allow list, create, update, delete: if false;
+    }
+
+    // Memories collection: Public reads strictly limited to published; drafts are owner-only
+    match /memories/{memoryId} {
+      allow get: if isValidId(memoryId) && (
+        existing().status == 'published' || isOwner()
+      );
+      allow list: if existing().status == 'published' || isOwner();
+
+      allow create: if isValidId(memoryId)
+        && isValidMemory(incoming())
+        && isOwner()
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(memoryId)
+        && isValidMemory(incoming())
+        && isOwner()
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'titleNe', 'eventDate', 'eventTime', 'location',
+          'category', 'description', 'descriptionNe', 'photos', 'videos',
+          'tags', 'status', 'chapterNumber', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(memoryId) && isOwner();
+    }
+
+    // Categories collection: Public read, Owner-only write
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+
+      allow create: if isValidId(categoryId)
+        && isValidCategory(incoming())
+        && isOwner()
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(categoryId)
+        && isValidCategory(incoming())
+        && isOwner()
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isValidId(categoryId) && isOwner();
+    }
+
+    // Admins collection: Strictly private owner-only PII isolation, no public registration
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isOwner() && request.auth.uid == adminId;
+      allow list: if false;
+
+      allow create: if isValidId(adminId)
+        && isVerifiedUser()
+        && request.auth.token.email == 'sushilgiri582@gmail.com'
+        && request.auth.uid == adminId
+        && isValidAdminProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(adminId)
+        && isOwner()
+        && request.auth.uid == adminId
+        && isValidAdminProfile(incoming())
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Hopes collection: Public read & create (Sushil/Sanju notes for 2027), Owner-only edit/delete
+    match /hopes/{hopeId} {
+      allow get: if isValidId(hopeId);
+      allow list: if true;
+
+      allow create: if isValidId(hopeId)
+        && isValidHopeNote(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(hopeId) && isOwner();
+    }
+
+    // Validation Blueprint: Owner-Only Drive Needs Review item (never public)
+    function isValidDriveReviewItem(data) {
+      return data.keys().hasAll([
+        'fileId', 'fileName', 'kind', 'mimeType', 'folderPath', 'reason', 'status', 'ownerId', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'fileId', 'fileName', 'kind', 'mimeType', 'folderPath', 'sizeBytes',
+        'suggestedTitle', 'suggestedChapter', 'suggestedCategory', 'suggestedLocation',
+        'reason', 'thumbnailLink', 'webViewLink', 'status', 'ownerId', 'createdAt', 'updatedAt'
+      ])
+      && data.fileId is string && isValidId(data.fileId)
+      && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 260
+      && data.kind in ['photo', 'video']
+      && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
+      && data.folderPath is string && data.folderPath.size() <= 500
+      && (!('sizeBytes' in data) || (data.sizeBytes is int && data.sizeBytes >= 0))
+      && (!('suggestedTitle' in data) || (data.suggestedTitle is string && data.suggestedTitle.size() <= 200))
+      && (!('suggestedChapter' in data) || (data.suggestedChapter is int && data.suggestedChapter >= 1 && data.suggestedChapter <= 23))
+      && (!('suggestedCategory' in data) || (data.suggestedCategory is string && data.suggestedCategory.size() <= 60))
+      && (!('suggestedLocation' in data) || (data.suggestedLocation is string && data.suggestedLocation.size() <= 140))
+      && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+      && (!('thumbnailLink' in data) || (data.thumbnailLink is string && data.thumbnailLink.size() <= 1000))
+      && (!('webViewLink' in data) || (data.webViewLink is string && data.webViewLink.size() <= 1000))
+      && data.status in ['needs_review', 'failed']
+      && data.ownerId is string && isValidId(data.ownerId)
+      && (!('createdAt' in data) || data.createdAt is timestamp)
+      && data.updatedAt is timestamp;
+    }
+
+    // Drive Needs Review collection: Strictly owner-only
+    match /driveNeedsReview/{fileId} {
+      allow get: if isValidId(fileId) && isOwner();
+      allow list: if isOwner();
+
+      allow create: if isValidId(fileId)
+        && isOwner()
+        && isValidDriveReviewItem(incoming())
+        && incoming().fileId == fileId
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(fileId)
+        && isOwner()
+        && isValidDriveReviewItem(incoming())
+        && incoming().fileId == fileId
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(fileId) && isOwner();
+    }
+
+    // Validation Blueprint: Owner-Only Drive Sync Audit Report (never public)
+    function isValidDriveSyncReport(data) {
+      return data.keys().hasAll([
+        'folderId', 'folderName', 'foldersScanned', 'totalPhotosFound', 'totalVideosFound',
+        'totalImported', 'duplicatesSkipped', 'needsReviewCount', 'failedItems', 'ownerId', 'verifiedAt'
+      ])
+      && data.keys().hasOnly([
+        'folderId', 'folderName', 'foldersScanned', 'totalPhotosFound', 'totalVideosFound',
+        'totalPhotosImported', 'totalVideosImported', 'totalImported',
+        'newlyImportedPhotos', 'newlyImportedVideos', 'memoriesCreated',
+        'duplicatesSkipped', 'needsReviewCount', 'failedItems', 'ownerId', 'verifiedAt'
+      ])
+      && data.folderId is string && isValidId(data.folderId)
+      && data.folderName is string && data.folderName.size() >= 1 && data.folderName.size() <= 200
+      && data.foldersScanned is int && data.foldersScanned >= 0
+      && data.totalPhotosFound is int && data.totalPhotosFound >= 0
+      && data.totalVideosFound is int && data.totalVideosFound >= 0
+      && (!('totalPhotosImported' in data) || (data.totalPhotosImported is int && data.totalPhotosImported >= 0))
+      && (!('totalVideosImported' in data) || (data.totalVideosImported is int && data.totalVideosImported >= 0))
+      && data.totalImported is int && data.totalImported >= 0
+      && (!('newlyImportedPhotos' in data) || (data.newlyImportedPhotos is int && data.newlyImportedPhotos >= 0))
+      && (!('newlyImportedVideos' in data) || (data.newlyImportedVideos is int && data.newlyImportedVideos >= 0))
+      && (!('memoriesCreated' in data) || (data.memoriesCreated is int && data.memoriesCreated >= 0))
+      && data.duplicatesSkipped is int && data.duplicatesSkipped >= 0
+      && data.needsReviewCount is int && data.needsReviewCount >= 0
+      && data.failedItems is list && data.failedItems.size() <= 200
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.verifiedAt is timestamp;
+    }
+
+    // Drive Sync Reports collection: Strictly owner-only
+    match /driveSyncReports/{reportId} {
+      allow get: if isValidId(reportId) && isOwner();
+      allow list: if isOwner();
+
+      allow create: if isValidId(reportId)
+        && isOwner()
+        && isValidDriveSyncReport(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().verifiedAt == request.time;
+
+      allow update: if isValidId(reportId)
+        && isOwner()
+        && isValidDriveSyncReport(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().verifiedAt == request.time;
+
+      allow delete: if isValidId(reportId) && isOwner();
+    }
+  }
+}

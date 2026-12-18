@@ -1,0 +1,480 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChapterDrawer } from './components/ChapterDrawer';
+import { CinematicPreloader } from './components/CinematicPreloader';
+import { FlowerPetalRain } from './components/FlowerPetalRain';
+import { Footer } from './components/Footer';
+import { Header } from './components/Header';
+import { ReadingProgressBar } from './components/ReadingProgressBar';
+import {
+  refreshScrollTriggers,
+  smoothScrollToTop,
+  useLenisScroll,
+} from './hooks/useLenisScroll';
+import { auth } from './lib/firebase';
+import { ChristmasGalaView } from './pages/ChristmasGalaView';
+import { HomeView } from './pages/HomeView';
+import { MyFeelingsView } from './pages/MyFeelingsView';
+import { MyJourneyView } from './pages/MyJourneyView';
+import { MyMemoriesAdminView } from './pages/MyMemoriesAdminView';
+import { OurJourneyView } from './pages/OurJourneyView';
+import { OurLettersView } from './pages/OurLettersView';
+import { OurMemoriesView } from './pages/OurMemoriesView';
+import { OurStoryView } from './pages/OurStoryView';
+import { SpecialMomentsView } from './pages/SpecialMomentsView';
+import {
+  clearDriveAccessToken,
+  createCustomCategory,
+  createHopeNote,
+  deleteMemoryAndMedia,
+  ensureOwnerProfile,
+  fetchCategories,
+  fetchHopes,
+  fetchOwnerMemories,
+  fetchPublishedMemories,
+  getDriveAccessToken,
+  isAuthorizedOwner,
+  saveMemoryToFirestore,
+  signInOwnerWithGoogle,
+  signOutOwner,
+  toggleMemoryPublishStatus,
+} from './services/memoryService';
+import { HopeNote, Language, MemoryRecord, PageId } from './types/story';
+
+const PAGE_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+function isPrivateAdminLocation(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const hash = window.location.hash.replace(/\/+$/, '');
+  return (
+    path === '/admin' ||
+    path === '/my-memories' ||
+    hash === '#/admin' ||
+    hash === '#/my-memories'
+  );
+}
+
+export default function App() {
+  const prefersReducedMotion = useReducedMotion();
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isPrivateAdminLocation());
+  const [preloaderDone, setPreloaderDone] = useState<boolean>(() => isPrivateAdminLocation());
+  const [language, setLanguage] = useState<Language>('en');
+  const [activePage, setActivePage] = useState<PageId>('home');
+  const [activeChapterNumber, setActiveChapterNumber] = useState<number>(1);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Flower Petal Rain celebration state
+  const [celebrationKey, setCelebrationKey] = useState(0);
+  const homeWelcomeTriggeredRef = useRef(false);
+  const triggerCelebration = useCallback(() => {
+    setCelebrationKey((k) => k + 1);
+  }, []);
+
+  // Sync private admin route with browser back/forward and hash changes
+  useEffect(() => {
+    const syncRoute = () => {
+      const admin = isPrivateAdminLocation();
+      setIsAdminRoute(admin);
+      if (admin) {
+        setPreloaderDone(true);
+      }
+    };
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
+  // Trigger Flower Petal Rain gently on the public welcome screen after preloader settles
+  useEffect(() => {
+    if (
+      !isAdminRoute &&
+      preloaderDone &&
+      activePage === 'home' &&
+      !homeWelcomeTriggeredRef.current
+    ) {
+      homeWelcomeTriggeredRef.current = true;
+      const timer = window.setTimeout(() => {
+        setCelebrationKey((k) => k + 1);
+      }, 450);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isAdminRoute, preloaderDone, activePage]);
+
+  // Smooth scrolling via Lenis + GSAP ScrollTrigger sync
+  useLenisScroll(
+    drawerOpen || !preloaderDone,
+    prefersReducedMotion,
+    `${isAdminRoute ? 'admin' : activePage}-${activeChapterNumber}`
+  );
+
+  // Firebase Auth & Data State
+  const [authReady, setAuthReady] = useState(false);
+  const [ownerUser, setOwnerUser] = useState<User | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [driveSessionNonce, setDriveSessionNonce] = useState(0);
+
+  const [publicMemories, setPublicMemories] = useState<MemoryRecord[]>([]);
+  const [ownerMemories, setOwnerMemories] = useState<MemoryRecord[]>([]);
+  const [customCategories, setCustomCategories] = useState<string[]>([]);
+  const [hopes, setHopes] = useState<HopeNote[]>([]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user && isAuthorizedOwner(user)) {
+        setOwnerUser(user);
+        setAuthError(null);
+        try {
+          await ensureOwnerProfile(user);
+          const allOwner = await fetchOwnerMemories(user.uid);
+          setOwnerMemories(allOwner);
+        } catch (err) {
+          setAuthError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load owner memories.'
+          );
+        }
+      } else {
+        clearDriveAccessToken();
+        setOwnerUser(null);
+        setOwnerMemories([]);
+        if (user) {
+          await signOutOwner();
+          setAuthError(
+            'Unauthorized Google account. Only the verified owner account may access My Memories.'
+          );
+        }
+      }
+      setAuthReady(true);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadPublicData = async () => {
+      try {
+        const [published, cats, hopeList] = await Promise.all([
+          fetchPublishedMemories(),
+          fetchCategories(),
+          fetchHopes(),
+        ]);
+        if (!mounted) return;
+        setPublicMemories(published);
+        setCustomCategories(cats);
+        setHopes(hopeList);
+      } catch (err) {
+        console.error('Public archive load warning:', err);
+      }
+    };
+    void loadPublicData();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const publishedMemories = useMemo(() => {
+    if (ownerUser) {
+      return ownerMemories
+        .filter((m) => m.status === 'published')
+        .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+    }
+    return publicMemories;
+  }, [ownerUser, ownerMemories, publicMemories]);
+
+  const exitAdminUrlIfNeeded = useCallback(() => {
+    if (isPrivateAdminLocation() && typeof window !== 'undefined') {
+      window.history.pushState(null, '', '/');
+    }
+    setIsAdminRoute(false);
+  }, []);
+
+  const navigateTo = (page: PageId) => {
+    exitAdminUrlIfNeeded();
+    setActivePage(page);
+    smoothScrollToTop(prefersReducedMotion ?? false);
+    if (page === 'christmas-2027') {
+      triggerCelebration();
+    }
+  };
+
+  const selectChapter = (chapterNumber: number) => {
+    exitAdminUrlIfNeeded();
+    setActiveChapterNumber(chapterNumber);
+    setActivePage('our-story');
+    smoothScrollToTop(prefersReducedMotion ?? false);
+  };
+
+  const handleOwnerSignIn = async () => {
+    setAuthError(null);
+    try {
+      const user = await signInOwnerWithGoogle();
+      setOwnerUser(user);
+      const allOwner = await fetchOwnerMemories(user.uid);
+      setOwnerMemories(allOwner);
+      if (getDriveAccessToken()) {
+        setDriveSessionNonce((n) => n + 1);
+      }
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Unable to complete owner authentication.'
+      );
+    }
+  };
+
+  const handleOwnerSignOut = async () => {
+    await signOutOwner();
+    setOwnerUser(null);
+    setOwnerMemories([]);
+    const refreshedPublic = await fetchPublishedMemories();
+    setPublicMemories(refreshedPublic);
+  };
+
+  const handleAddCategory = async (cat: string) => {
+    if (!ownerUser) return;
+    const savedName = await createCustomCategory(cat, ownerUser.uid);
+    setCustomCategories((prev) =>
+      prev.includes(savedName) ? prev : [...prev, savedName]
+    );
+  };
+
+  const handleSaveMemory = async (payload: {
+    memoryId: string;
+    isEdit: boolean;
+    title: string;
+    titleNe?: string;
+    eventDate: string;
+    eventTime?: string;
+    location: string;
+    category: string;
+    description: string;
+    descriptionNe?: string;
+    photos: MemoryRecord['photos'];
+    videos: MemoryRecord['videos'];
+    tags: string[];
+    status: 'draft' | 'published';
+    chapterNumber?: number;
+    existingCreatedAt?: string;
+  }) => {
+    if (!ownerUser) return;
+    const saved = await saveMemoryToFirestore({
+      uid: ownerUser.uid,
+      ...payload,
+    });
+    setOwnerMemories((prev) => {
+      const exists = prev.some((m) => m.id === saved.id);
+      return exists
+        ? prev.map((m) => (m.id === saved.id ? saved : m))
+        : [saved, ...prev];
+    });
+    if (saved.status === 'published') {
+      setPublicMemories((prev) => {
+        const exists = prev.some((m) => m.id === saved.id);
+        const next = exists
+          ? prev.map((m) => (m.id === saved.id ? saved : m))
+          : [...prev, saved];
+        return next.sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+      });
+    } else {
+      setPublicMemories((prev) => prev.filter((m) => m.id !== saved.id));
+    }
+  };
+
+  const handleDeleteMemory = async (mem: MemoryRecord) => {
+    if (!ownerUser) return;
+    await deleteMemoryAndMedia(mem);
+    setOwnerMemories((prev) => prev.filter((m) => m.id !== mem.id));
+    setPublicMemories((prev) => prev.filter((m) => m.id !== mem.id));
+  };
+
+  const handleTogglePublish = async (mem: MemoryRecord) => {
+    if (!ownerUser) return;
+    const updated = await toggleMemoryPublishStatus(ownerUser.uid, mem);
+    setOwnerMemories((prev) =>
+      prev.map((m) => (m.id === updated.id ? updated : m))
+    );
+    if (updated.status === 'published') {
+      setPublicMemories((prev) => {
+        const exists = prev.some((m) => m.id === updated.id);
+        return exists
+          ? prev.map((m) => (m.id === updated.id ? updated : m))
+          : [...prev, updated];
+      });
+    } else {
+      setPublicMemories((prev) => prev.filter((m) => m.id !== updated.id));
+    }
+  };
+
+  const handleAddHope = async (author: 'Sushil' | 'Sanju', message: string) => {
+    const saved = await createHopeNote(author, message);
+    setHopes((prev) => [saved, ...prev]);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0B090A] text-[#F6F1E7]">
+      {!preloaderDone && (
+        <CinematicPreloader
+          language={language}
+          onComplete={() => {
+            setPreloaderDone(true);
+            refreshScrollTriggers();
+          }}
+        />
+      )}
+
+      <ReadingProgressBar />
+
+      <Header
+        activePage={activePage}
+        language={language}
+        onNavigate={navigateTo}
+        onOpenDrawer={() => setDrawerOpen(true)}
+      />
+
+      <ChapterDrawer
+        open={drawerOpen}
+        activePage={activePage}
+        activeChapterNumber={activeChapterNumber}
+        language={language}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={navigateTo}
+        onSelectChapter={selectChapter}
+        onToggleLanguage={setLanguage}
+      />
+
+      <FlowerPetalRain
+        triggerKey={celebrationKey}
+        language={language}
+        onReplay={triggerCelebration}
+        subtleAmbient={isAdminRoute}
+        showReplayHint={
+          !isAdminRoute &&
+          (activePage === 'home' ||
+            activePage === 'our-memories' ||
+            activePage === 'christmas-2027')
+        }
+      />
+
+      <main>
+        {isAdminRoute ? (
+          <MyMemoriesAdminView
+            language={language}
+            authReady={authReady}
+            ownerUser={ownerUser}
+            authError={authError}
+            memories={ownerMemories}
+            customCategories={customCategories}
+            driveSessionNonce={driveSessionNonce}
+            onSignIn={handleOwnerSignIn}
+            onSignOut={handleOwnerSignOut}
+            onAddCategory={handleAddCategory}
+            onSaveMemory={handleSaveMemory}
+            onDeleteMemory={handleDeleteMemory}
+            onTogglePublish={handleTogglePublish}
+            onExitAdmin={() => navigateTo('home')}
+          />
+        ) : (
+          <AnimatePresence mode="wait" onExitComplete={() => refreshScrollTriggers()}>
+            <motion.div
+              key={activePage}
+              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -6 }}
+              transition={{ duration: 0.34, ease: PAGE_EASE }}
+            >
+              {activePage === 'home' && (
+                <HomeView
+                  language={language}
+                  publishedMemories={publishedMemories}
+                  onNavigate={navigateTo}
+                  onSelectChapter={selectChapter}
+                  onToggleLanguage={setLanguage}
+                  onCelebrate={triggerCelebration}
+                />
+              )}
+
+              {activePage === 'our-story' && (
+                <OurStoryView
+                  language={language}
+                  activeChapterNumber={activeChapterNumber}
+                  publishedMemories={publishedMemories}
+                  onSelectChapter={selectChapter}
+                  onNavigate={navigateTo}
+                />
+              )}
+
+              {activePage === 'our-journey' && (
+                <OurJourneyView
+                  language={language}
+                  publishedMemories={publishedMemories}
+                  onNavigate={navigateTo}
+                  onSelectChapter={selectChapter}
+                />
+              )}
+
+              {activePage === 'our-memories' && (
+                <OurMemoriesView
+                  language={language}
+                  publishedMemories={publishedMemories}
+                  customCategories={customCategories}
+                  onNavigate={navigateTo}
+                  onCelebrate={triggerCelebration}
+                />
+              )}
+
+              {activePage === 'special-moments' && (
+                <SpecialMomentsView
+                  language={language}
+                  publishedMemories={publishedMemories}
+                  onNavigate={navigateTo}
+                />
+              )}
+
+              {activePage === 'our-letters' && (
+                <OurLettersView
+                  language={language}
+                  publishedMemories={publishedMemories}
+                  onNavigate={navigateTo}
+                />
+              )}
+
+              {activePage === 'my-feelings' && (
+                <MyFeelingsView language={language} onNavigate={navigateTo} />
+              )}
+
+              {activePage === 'my-journey' && (
+                <MyJourneyView language={language} onNavigate={navigateTo} />
+              )}
+
+              {activePage === 'christmas-2027' && (
+                <ChristmasGalaView
+                  language={language}
+                  hopes={hopes}
+                  onAddHope={handleAddHope}
+                  onCelebrate={triggerCelebration}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        )}
+      </main>
+
+      <Footer
+        language={language}
+        onNavigate={navigateTo}
+        onToggleLanguage={setLanguage}
+      />
+    </div>
+  );
+}

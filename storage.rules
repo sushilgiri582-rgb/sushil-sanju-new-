@@ -1,0 +1,60 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'sushilgiri582@gmail.com';
+    }
+
+    function isAllowedImage() {
+      return request.resource != null
+        && request.resource.contentType.matches('image/.*')
+        && request.resource.size <= 25 * 1024 * 1024;
+    }
+
+    function isAllowedVideo() {
+      return request.resource != null
+        && request.resource.contentType.matches('video/.*')
+        && request.resource.size <= 250 * 1024 * 1024;
+    }
+
+    function isAllowedMedia() {
+      return isAllowedImage() || isAllowedVideo();
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Private draft media: strictly owner-only read and write
+    match /memories/drafts/{ownerUid}/{memoryId}/{fileName} {
+      allow read: if isOwner() && request.auth.uid == ownerUid;
+      allow create, update: if isOwner()
+        && request.auth.uid == ownerUid
+        && isAllowedMedia();
+      allow delete: if isOwner() && request.auth.uid == ownerUid;
+    }
+
+    // Private untouched originals: strictly owner-only read and write
+    match /memories/originals/{ownerUid}/{memoryId}/{fileName} {
+      allow read: if isOwner() && request.auth.uid == ownerUid;
+      allow create, update: if isOwner()
+        && request.auth.uid == ownerUid
+        && isAllowedMedia();
+      allow delete: if isOwner() && request.auth.uid == ownerUid;
+    }
+
+    // Published display media: publicly readable, strictly owner-only upload/delete
+    match /memories/published/{memoryId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isOwner() && isAllowedMedia();
+      allow delete: if isOwner();
+    }
+  }
+}

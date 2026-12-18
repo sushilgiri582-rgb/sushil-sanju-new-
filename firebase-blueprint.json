@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "Memory": {
+      "title": "Memory",
+      "description": "A relationship memory record with original photographs, videos, captions, date, location, and publication state.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleNe": { "type": "string", "maxLength": 200 },
+        "eventDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "eventTime": { "type": "string", "maxLength": 10 },
+        "location": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "descriptionNe": { "type": "string", "maxLength": 8000 },
+        "photos": { "type": "array", "description": "Bounded list of up to 25 photo metadata entries" },
+        "videos": { "type": "array", "description": "Bounded list of up to 10 video metadata entries" },
+        "tags": { "type": "array", "description": "Bounded list of up to 15 string tags" },
+        "status": { "type": "string", "enum": ["draft", "published"], "maxLength": 12 },
+        "chapterNumber": { "type": "integer" },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "eventDate", "category", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Custom memory category created by the owner.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerId", "createdAt"]
+    },
+    "AdminProfile": {
+      "title": "AdminProfile",
+      "description": "Private owner administrator configuration and verified UID record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["owner"], "maxLength": 12 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt", "updatedAt"]
+    },
+    "HopeNote": {
+      "title": "HopeNote",
+      "description": "New Year 2027 memory or hope shared by Sushil or Sanju.",
+      "type": "object",
+      "properties": {
+        "author": { "type": "string", "enum": ["Sushil", "Sanju"], "maxLength": 16 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["author", "message", "createdAt"]
+    },
+    "DriveNeedsReview": {
+      "title": "DriveNeedsReview",
+      "description": "Owner-only quarantine item from Google Drive when a real event date cannot be verified automatically.",
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "kind": { "type": "string", "enum": ["photo", "video"] },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "folderPath": { "type": "string", "maxLength": 500 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["needs_review", "failed"] },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileId", "fileName", "kind", "mimeType", "folderPath", "reason", "status", "ownerId", "updatedAt"]
+    },
+    "DriveSyncReport": {
+      "title": "DriveSyncReport",
+      "description": "Owner-only verified audit report from recursive Google Drive folder sync.",
+      "type": "object",
+      "properties": {
+        "folderId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "folderName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "foldersScanned": { "type": "integer" },
+        "totalPhotosFound": { "type": "integer" },
+        "totalVideosFound": { "type": "integer" },
+        "totalPhotosImported": { "type": "integer" },
+        "totalVideosImported": { "type": "integer" },
+        "totalImported": { "type": "integer" },
+        "duplicatesSkipped": { "type": "integer" },
+        "needsReviewCount": { "type": "integer" },
+        "failedItems": { "type": "array", "description": "Bounded list of failed Drive file details" },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["folderId", "folderName", "foldersScanned", "totalPhotosFound", "totalVideosFound", "totalImported", "duplicatesSkipped", "needsReviewCount", "failedItems", "ownerId", "verifiedAt"]
+    }
+  },
+  "firestore": {
+    "/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "Relationship memories; published documents are publicly readable while drafts are strictly owner-only."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Custom memory categories managed by the owner."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminProfile" },
+      "description": "Private owner administrator profile and settings; strictly owner-only."
+    },
+    "/hopes/{hopeId}": {
+      "schema": { "$ref": "#/entities/HopeNote" },
+      "description": "New Year 2027 wishes and reflections shared on the finale chapter."
+    },
+    "/driveNeedsReview/{fileId}": {
+      "schema": { "$ref": "#/entities/DriveNeedsReview" },
+      "description": "Owner-only Google Drive items awaiting verified event date confirmation."
+    },
+    "/driveSyncReports/{reportId}": {
+      "schema": { "$ref": "#/entities/DriveSyncReport" },
+      "description": "Owner-only Google Drive verified sync ledger and counters."
+    }
+  }
+}
