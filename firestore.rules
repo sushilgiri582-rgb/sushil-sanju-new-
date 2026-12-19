@@ -382,5 +382,68 @@ service cloud.firestore {
 
       allow delete: if isValidId(noteId) && isOwner();
     }
+
+    // Validation Blueprint: HeartGift (interactive gift box & love letter)
+    function isValidHeartGift(data) {
+      return data.keys().hasAll(['title', 'kind', 'theme', 'sortOrder', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'titleNe', 'subtitle', 'subtitleNe', 'message', 'messageNe',
+          'kind', 'theme', 'imageUrl', 'imageStoragePath', 'linkedMemoryIds',
+          'extraMedia', 'sortOrder', 'status', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('titleNe' in data) || (data.titleNe is string && data.titleNe.size() <= 160))
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 180))
+        && (!('subtitleNe' in data) || (data.subtitleNe is string && data.subtitleNe.size() <= 200))
+        && (!('message' in data) || (data.message is string && data.message.size() <= 6000))
+        && (!('messageNe' in data) || (data.messageNe is string && data.messageNe.size() <= 6000))
+        && data.kind in ['love-letter', 'memory-box', 'rose', 'promise', 'christmas', 'future', 'custom']
+        && data.theme in ['crimson', 'emerald', 'gold', 'burgundy', 'rose', 'ivory']
+        && (!('imageUrl' in data) || (
+          data.imageUrl is string && data.imageUrl.size() <= 1000 &&
+          (data.imageUrl == '' || data.imageUrl.matches('^https://.*'))
+        ))
+        && (!('imageStoragePath' in data) || (data.imageStoragePath is string && data.imageStoragePath.size() <= 300))
+        && (!('linkedMemoryIds' in data) || (
+          data.linkedMemoryIds is list && data.linkedMemoryIds.size() <= 25 &&
+          (data.linkedMemoryIds.size() == 0 || data.linkedMemoryIds[0] is string)
+        ))
+        && (!('extraMedia' in data) || (
+          data.extraMedia is list && data.extraMedia.size() <= 15 &&
+          (data.extraMedia.size() == 0 || data.extraMedia[0] is map)
+        ))
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.status in ['draft', 'published']
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Gifts collection: Public reads strictly limited to published; drafts & all writes strictly owner-only
+    match /gifts/{giftId} {
+      allow get: if isValidId(giftId) && (existing().status == 'published' || isOwner());
+      allow list: if existing().status == 'published' || isOwner();
+
+      allow create: if isValidId(giftId)
+        && isValidHeartGift(incoming())
+        && isOwner()
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(giftId)
+        && isValidHeartGift(incoming())
+        && isOwner()
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'titleNe', 'subtitle', 'subtitleNe', 'message', 'messageNe',
+          'kind', 'theme', 'imageUrl', 'imageStoragePath', 'linkedMemoryIds',
+          'extraMedia', 'sortOrder', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(giftId) && isOwner();
+    }
   }
 }

@@ -128,6 +128,31 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["memoryId", "assetKey", "status", "createdAt", "updatedAt"]
+    },
+    "HeartGift": {
+      "title": "HeartGift",
+      "description": "Interactive gift box entry displayed in Gifts From The Heart with bilingual titles, messages, wrapping theme, optional cover image, and linked original memories.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "titleNe": { "type": "string", "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 180 },
+        "subtitleNe": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 6000 },
+        "messageNe": { "type": "string", "maxLength": 6000 },
+        "kind": { "type": "string", "enum": ["love-letter", "memory-box", "rose", "promise", "christmas", "future", "custom"], "maxLength": 24 },
+        "theme": { "type": "string", "enum": ["crimson", "emerald", "gold", "burgundy", "rose", "ivory"], "maxLength": 20 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "imageStoragePath": { "type": "string", "maxLength": 300 },
+        "linkedMemoryIds": { "type": "array", "description": "Bounded list of up to 25 published memory IDs" },
+        "extraMedia": { "type": "array", "description": "Bounded list of up to 15 custom photo/video metadata entries" },
+        "sortOrder": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "published"], "maxLength": 12 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "kind", "theme", "sortOrder", "status", "ownerId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -162,6 +187,10 @@
     "/memoryNotes/{noteId}": {
       "schema": { "$ref": "#/entities/MemoryNote" },
       "description": "Viewer place, feeling, and memory notes submitted from photo/video lightboxes; pending by default, public once approved."
+    },
+    "/gifts/{giftId}": {
+      "schema": { "$ref": "#/entities/HeartGift" },
+      "description": "Interactive Gifts From The Heart items; published gifts are publicly readable while drafts and all writes are strictly owner-only."
     }
   }
 }

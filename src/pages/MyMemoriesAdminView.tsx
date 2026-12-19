@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { DriveFolderImporter } from '../components/DriveFolderImporter';
+import { GiftsAdminSection } from '../components/GiftsAdminSection';
 import {
   DirectPhotoImage,
   DirectVideoPoster,
@@ -58,6 +59,7 @@ import {
 } from '../services/viewerNotesStore';
 import { DeveloperFloralEmblem } from '../components/DeveloperFloralEmblem';
 import {
+  HeartGift,
   Language,
   MemoryCategory,
   MemoryRecord,
@@ -106,6 +108,14 @@ interface MyMemoriesAdminViewProps {
   ) => Promise<MemoryRecord>;
   onDeleteMemory: (mem: MemoryRecord) => Promise<void>;
   onTogglePublish: (mem: MemoryRecord) => Promise<void>;
+  gifts: HeartGift[];
+  onSaveGift: (
+    gift: Omit<HeartGift, 'ownerId' | 'createdAt' | 'updatedAt' | 'isDefaultSeed'>,
+    isEdit: boolean
+  ) => Promise<void>;
+  onDeleteGift: (gift: HeartGift) => Promise<void>;
+  onSwapGiftOrder: (a: HeartGift, b: HeartGift) => Promise<void>;
+  onSeedDefaultGifts: () => Promise<void>;
   onExitAdmin: () => void;
 }
 
@@ -526,6 +536,11 @@ export function MyMemoriesAdminView({
   onQuickUpdateMemory,
   onDeleteMemory,
   onTogglePublish,
+  gifts,
+  onSaveGift,
+  onDeleteGift,
+  onSwapGiftOrder,
+  onSeedDefaultGifts,
   onExitAdmin,
 }: MyMemoriesAdminViewProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -2151,6 +2166,17 @@ export function MyMemoriesAdminView({
             </div>
           </div>
         </div>
+
+        {/* Gifts From The Heart Owner Content Manager */}
+        <GiftsAdminSection
+          gifts={gifts}
+          memories={memories}
+          onSaveGift={onSaveGift}
+          onDeleteGift={onDeleteGift}
+          onSwapOrder={onSwapGiftOrder}
+          onSeedDefaults={onSeedDefaultGifts}
+          onFeedback={setFeedback}
+        />
       </section>
 
       {/* Delete Confirmation Modal */}

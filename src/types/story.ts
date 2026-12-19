@@ -114,3 +114,51 @@ export interface ViewerMemoryNote {
   updatedAt: string;
   showLocally?: boolean;
 }
+
+export type HeartGiftKind =
+  | 'love-letter'
+  | 'memory-box'
+  | 'rose'
+  | 'promise'
+  | 'christmas'
+  | 'future'
+  | 'custom';
+
+export type HeartGiftTheme =
+  | 'crimson'
+  | 'emerald'
+  | 'gold'
+  | 'burgundy'
+  | 'rose'
+  | 'ivory';
+
+export interface GiftExtraMedia {
+  id: string;
+  type: 'photo' | 'video';
+  url: string;
+  caption?: string;
+  fileName?: string;
+}
+
+export interface HeartGift {
+  id: string;
+  title: string;
+  titleNe?: string;
+  subtitle?: string;
+  subtitleNe?: string;
+  message?: string;
+  messageNe?: string;
+  kind: HeartGiftKind;
+  theme: HeartGiftTheme;
+  imageUrl?: string;
+  imageStoragePath?: string;
+  linkedMemoryIds: string[];
+  extraMedia: GiftExtraMedia[];
+  sortOrder: number;
+  status: 'draft' | 'published';
+  ownerId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  /** True when rendered from built-in curated defaults before saving to Firestore */
+  isDefaultSeed?: boolean;
+}

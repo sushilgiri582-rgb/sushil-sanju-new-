@@ -191,6 +191,87 @@ class CelebrationAudioEngine {
     }
   }
 
+  public playRibbonUntie() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Delicate silk shimmer whoosh
+    const length = Math.floor(ctx.sampleRate * 0.42);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      const env = Math.sin((Math.PI * i) / length);
+      data[i] = (Math.random() * 2 - 1) * env * 0.25;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600, now);
+    filter.frequency.exponentialRampToValueAtTime(4200, now + 0.38);
+    filter.Q.setValueAtTime(1.8, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.42);
+
+    // Gentle ascending silk bell grace notes
+    this.playBellNote(659.25, 0.04, 0.85, 0.025);
+    this.playBellNote(880.0, 0.14, 1.0, 0.028);
+  }
+
+  public playGiftRevealChime(
+    variant: 'letter' | 'rose' | 'promise' | 'christmas' | 'future' | 'memory' = 'letter'
+  ) {
+    const chords: Record<typeof variant, number[]> = {
+      letter: [523.25, 659.25, 783.99, 987.77, 1318.5],
+      rose: [587.33, 739.99, 880.0, 1174.66],
+      promise: [440.0, 554.37, 659.25, 880.0, 1108.73],
+      christmas: [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98],
+      future: [493.88, 659.25, 739.99, 987.77, 1318.5],
+      memory: [440.0, 523.25, 659.25, 783.99, 1046.5],
+    };
+    const notes = chords[variant] ?? chords.letter;
+    notes.forEach((freq, idx) => {
+      this.playBellNote(freq, idx * 0.095, 1.9, idx === notes.length - 1 ? 0.036 : 0.028);
+    });
+  }
+
+  public playLetterFold() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const length = Math.floor(ctx.sampleRate * 0.24);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      const env = Math.sin((Math.PI * i) / length) * Math.pow(1 - i / length, 0.7);
+      data[i] = (Math.random() * 2 - 1) * env * 0.3;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(1900, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.035, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.24);
+  }
+
   public get isMusicActive(): boolean {
     return this.isPlayingMusic;
   }

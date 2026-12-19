@@ -54,12 +54,27 @@ import {
   signOutOwner,
   toggleMemoryPublishStatus,
 } from './services/memoryService';
+import { DEFAULT_HEART_GIFTS } from './data/defaultGifts';
+import {
+  deleteGiftFromFirestore,
+  fetchOwnerGifts,
+  fetchPublishedGifts,
+  saveGiftToFirestore,
+  seedDefaultGiftsToFirestore,
+  swapGiftOrdersInFirestore,
+} from './services/giftService';
 import {
   clearOwnerViewerNotesMode,
   refreshOwnerViewerNotes,
   refreshPublicViewerNotes,
 } from './services/viewerNotesStore';
-import { HopeNote, Language, MemoryRecord, PageId } from './types/story';
+import {
+  HeartGift,
+  HopeNote,
+  Language,
+  MemoryRecord,
+  PageId,
+} from './types/story';
 
 const PAGE_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -136,6 +151,8 @@ export default function App() {
 
   const [publicMemories, setPublicMemories] = useState<MemoryRecord[]>([]);
   const [ownerMemories, setOwnerMemories] = useState<MemoryRecord[]>([]);
+  const [publicGifts, setPublicGifts] = useState<HeartGift[]>(DEFAULT_HEART_GIFTS);
+  const [ownerGifts, setOwnerGifts] = useState<HeartGift[]>([]);
   const [customCategories, setCustomCategories] = useState<string[]>([]);
   const [hopes, setHopes] = useState<HopeNote[]>([]);
   const [developerProfile, setDeveloperProfile] = useState<DeveloperProfileData>({
@@ -152,8 +169,12 @@ export default function App() {
         setAuthError(null);
         try {
           await ensureOwnerProfile(user);
-          const allOwner = await fetchOwnerMemories(user.uid);
+          const [allOwner, allGifts] = await Promise.all([
+            fetchOwnerMemories(user.uid),
+            fetchOwnerGifts(user.uid).catch(() => []),
+          ]);
           setOwnerMemories(allOwner);
+          setOwnerGifts(allGifts);
           void refreshOwnerViewerNotes();
         } catch (err) {
           setAuthError(
@@ -167,6 +188,7 @@ export default function App() {
         clearOwnerViewerNotesMode();
         setOwnerUser(null);
         setOwnerMemories([]);
+        setOwnerGifts([]);
         if (user) {
           await signOutOwner();
           setAuthError(
@@ -184,15 +206,17 @@ export default function App() {
     let mounted = true;
     const loadPublicData = async () => {
       try {
-        const [published, cats, hopeList, devProf] = await Promise.all([
+        const [published, cats, hopeList, devProf, loadedGifts] = await Promise.all([
           fetchPublishedMemories(),
           fetchCategories(),
           fetchHopes(),
           fetchDeveloperProfile().catch(() => null),
+          fetchPublishedGifts().catch(() => DEFAULT_HEART_GIFTS),
         ]);
         void refreshPublicViewerNotes();
         if (!mounted) return;
         setPublicMemories(published);
+        setPublicGifts(loadedGifts);
         setCustomCategories(cats);
         setHopes(hopeList);
         if (devProf) {
@@ -216,6 +240,15 @@ export default function App() {
     }
     return publicMemories;
   }, [ownerUser, ownerMemories, publicMemories]);
+
+  const activePublicGifts = useMemo(() => {
+    if (ownerUser && ownerGifts.length > 0) {
+      return ownerGifts
+        .filter((g) => g.status === 'published')
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+    }
+    return publicGifts;
+  }, [ownerUser, ownerGifts, publicGifts]);
 
   const exitSpecialUrlIfNeeded = useCallback(() => {
     if (
@@ -259,8 +292,12 @@ export default function App() {
     try {
       const user = await signInOwnerWithGoogle();
       setOwnerUser(user);
-      const allOwner = await fetchOwnerMemories(user.uid);
+      const [allOwner, allGifts] = await Promise.all([
+        fetchOwnerMemories(user.uid),
+        fetchOwnerGifts(user.uid).catch(() => []),
+      ]);
       setOwnerMemories(allOwner);
+      setOwnerGifts(allGifts);
       void refreshOwnerViewerNotes();
       if (getDriveAccessToken()) {
         setDriveSessionNonce((n) => n + 1);
@@ -402,6 +439,66 @@ export default function App() {
     setDeveloperProfile(updated);
   };
 
+  const handleSaveGift = async (
+    gift: Omit<HeartGift, 'ownerId' | 'createdAt' | 'updatedAt' | 'isDefaultSeed'>,
+    isEdit: boolean
+  ) => {
+    if (!ownerUser) return;
+    const saved = await saveGiftToFirestore({
+      uid: ownerUser.uid,
+      gift,
+      isEdit,
+    });
+    setOwnerGifts((prev) => {
+      const exists = prev.some((g) => g.id === saved.id);
+      const next = exists
+        ? prev.map((g) => (g.id === saved.id ? saved : g))
+        : [...prev, saved];
+      return next.sort((a, b) => a.sortOrder - b.sortOrder);
+    });
+    if (saved.status === 'published') {
+      setPublicGifts((prev) => {
+        const filtered = prev.filter((g) => !g.isDefaultSeed && g.id !== saved.id);
+        return [...filtered, saved].sort((a, b) => a.sortOrder - b.sortOrder);
+      });
+    } else {
+      setPublicGifts((prev) => prev.filter((g) => g.id !== saved.id));
+    }
+  };
+
+  const handleDeleteGift = async (gift: HeartGift) => {
+    if (!ownerUser) return;
+    await deleteGiftFromFirestore(gift);
+    setOwnerGifts((prev) => prev.filter((g) => g.id !== gift.id));
+    setPublicGifts((prev) => {
+      const remaining = prev.filter((g) => g.id !== gift.id);
+      return remaining.length > 0 ? remaining : DEFAULT_HEART_GIFTS;
+    });
+  };
+
+  const handleSwapGiftOrder = async (a: HeartGift, b: HeartGift) => {
+    if (!ownerUser) return;
+    await swapGiftOrdersInFirestore(a, b);
+    setOwnerGifts((prev) =>
+      prev
+        .map((g) =>
+          g.id === a.id
+            ? { ...g, sortOrder: b.sortOrder }
+            : g.id === b.id
+            ? { ...g, sortOrder: a.sortOrder }
+            : g
+        )
+        .sort((x, y) => x.sortOrder - y.sortOrder)
+    );
+  };
+
+  const handleSeedDefaultGifts = async () => {
+    if (!ownerUser) return;
+    const seeded = await seedDefaultGiftsToFirestore(ownerUser.uid);
+    setOwnerGifts(seeded);
+    setPublicGifts(seeded);
+  };
+
   return (
     <div className="min-h-screen bg-[#0B090A] text-[#F6F1E7]">
       {!preloaderDone && (
@@ -469,6 +566,11 @@ export default function App() {
             onQuickUpdateMemory={handleQuickUpdateMemory}
             onDeleteMemory={handleDeleteMemory}
             onTogglePublish={handleTogglePublish}
+            gifts={ownerGifts}
+            onSaveGift={handleSaveGift}
+            onDeleteGift={handleDeleteGift}
+            onSwapGiftOrder={handleSwapGiftOrder}
+            onSeedDefaultGifts={handleSeedDefaultGifts}
             onExitAdmin={() => navigateTo('home')}
           />
         ) : isDeveloperRoute ? (
@@ -501,6 +603,7 @@ export default function App() {
                   language={language}
                   activeChapterNumber={activeChapterNumber}
                   publishedMemories={publishedMemories}
+                  gifts={activePublicGifts}
                   onNavigate={navigateTo}
                   onSelectChapter={selectChapter}
                   onToggleLanguage={setLanguage}

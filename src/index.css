@@ -64,6 +64,28 @@
   font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
 }
 
+.font-handwriting {
+  font-family: "Caveat", "Noto Serif Devanagari", "Cormorant Garamond", cursive, serif;
+}
+
+@keyframes gift-twinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.88); }
+  50% { opacity: 1; transform: scale(1.18); }
+}
+
+@keyframes gift-float-slow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.animate-gift-twinkle {
+  animation: gift-twinkle 2.8s ease-in-out infinite;
+}
+
+.animate-gift-float {
+  animation: gift-float-slow 5.2s ease-in-out infinite;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -108,5 +130,9 @@
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  .animate-gift-twinkle,
+  .animate-gift-float {
+    animation: none;
   }
 }

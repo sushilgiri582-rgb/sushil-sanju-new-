@@ -7,6 +7,7 @@ import velvetBackdrop from '../assets/images/atmosphere_burgundy_velvet_17975681
 import { ChristmasCelebrationHero } from '../components/ChristmasCelebrationHero';
 import { ChronicleChaptersSection } from '../components/ChronicleChaptersSection';
 import { AmbientMotes, ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
+import { GiftsFromTheHeartSection } from '../components/GiftsFromTheHeartSection';
 import {
   DirectMediaLightbox,
   DirectPhotoImage,
@@ -19,7 +20,7 @@ import {
 import { BOOK_CHAPTERS } from '../data/chapters';
 import { COPY, SITE_PAGES } from '../data/i18n';
 import { useViewerMemoryNotes } from '../services/viewerNotesStore';
-import { Language, MemoryRecord, PageId } from '../types/story';
+import { HeartGift, Language, MemoryRecord, PageId } from '../types/story';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -27,6 +28,7 @@ interface HomeViewProps {
   language: Language;
   activeChapterNumber: number;
   publishedMemories: MemoryRecord[];
+  gifts: HeartGift[];
   onNavigate: (page: PageId) => void;
   onSelectChapter: (chapterNumber: number) => void;
   onToggleLanguage: (lang: Language) => void;
@@ -39,6 +41,7 @@ export function HomeView({
   language,
   activeChapterNumber,
   publishedMemories,
+  gifts,
   onNavigate,
   onSelectChapter,
   onToggleLanguage,
@@ -130,13 +133,22 @@ export function HomeView({
 
   return (
     <div ref={rootRef}>
-      {/* FIRST SCREEN: Extraordinary Christmas & New Year 2027 Celebration Experience */}
+      {/* FIRST SCREEN: Extraordinary Christmas & New Year 2027 Celebration Experience (Preserved) */}
       <ChristmasCelebrationHero
         language={language}
         onToggleLanguage={onToggleLanguage}
         onCelebrate={onCelebrate}
         onContinueToLoveStory={scrollToLoveStory}
         onNavigate={onNavigate}
+      />
+
+      {/* PREMIUM INTERACTIVE SECTION: Gifts From The Heart ❤️ */}
+      <GiftsFromTheHeartSection
+        language={language}
+        gifts={gifts}
+        publishedMemories={publishedMemories}
+        onNavigate={onNavigate}
+        onCelebrate={onCelebrate}
       />
 
       {/* SECOND SECTION (AFTER CELEBRATION): Original Our Love Story Opening */}
