@@ -7,6 +7,7 @@ import {
   Flame,
   Gift,
   Heart,
+  Pause,
   Play,
   RotateCcw,
   Snowflake,
@@ -97,6 +98,8 @@ const HOLIDAY_SCENES: HolidayScene[] = [
 ];
 
 const HERO_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const SEQUENCE_DURATION_MS = 3800;
+const AMBIENT_DURATION_MS = 6500;
 
 function getLiveCountdownTo2027() {
   const target = new Date('2027-01-01T00:00:00').getTime();
@@ -165,6 +168,10 @@ export function ChristmasCelebrationHero({
   const [liveCountdown, setLiveCountdown] = useState(getLiveCountdownTo2027);
   const [previewCountdown, setPreviewCountdown] = useState<number | null>(null);
   const [celebrationRevealed, setCelebrationRevealed] = useState(false);
+  const [isSequenceActive, setIsSequenceActive] = useState(false);
+  const [isManuallyPaused, setIsManuallyPaused] = useState(false);
+  const [isGalleryHovered, setIsGalleryHovered] = useState(false);
+  const [sequenceRunId, setSequenceRunId] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const soundEnabledRef = useRef(false);
   soundEnabledRef.current = soundEnabled;
@@ -175,24 +182,42 @@ export function ChristmasCelebrationHero({
     return () => window.clearInterval(id);
   }, []);
 
-  // Gentle photography crossfade when visitor hasn't locked onto finale
+  const triggerFireworkSalvo = useCallback((burstCount = 5) => {
+    salvoQueueRef.current = Math.min(salvoQueueRef.current + burstCount, 18);
+  }, []);
+
+  const isCycling =
+    previewCountdown === null && !isManuallyPaused && !isGalleryHovered;
+  const activeIntervalMs = isSequenceActive
+    ? SEQUENCE_DURATION_MS
+    : AMBIENT_DURATION_MS;
+
+  // Smooth cinematic 5-scene auto-advance (01/05 -> 02/05 -> 03/05 -> 04/05 -> 05/05)
+  // Pauses cleanly on manual thumbnail selection, hover, or during 5s countdown preview
   useEffect(() => {
-    if (celebrationRevealed) return;
-    const id = window.setInterval(() => {
-      setActiveSceneIndex((prev) => (prev + 1) % HOLIDAY_SCENES.length);
-    }, 6500);
-    return () => window.clearInterval(id);
-  }, [celebrationRevealed]);
+    if (!isCycling) return;
+    const timer = window.setTimeout(() => {
+      const next = (activeSceneIndex + 1) % HOLIDAY_SCENES.length;
+      setActiveSceneIndex(next);
+      if (isSequenceActive && next === HOLIDAY_SCENES.length - 1) {
+        triggerFireworkSalvo(6);
+      }
+    }, activeIntervalMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    isCycling,
+    activeSceneIndex,
+    activeIntervalMs,
+    isSequenceActive,
+    sequenceRunId,
+    triggerFireworkSalvo,
+  ]);
 
   // Stop holiday audio gracefully on unmount
   useEffect(() => {
     return () => {
       celebrationAudio.stopAmbientHolidayMusic();
     };
-  }, []);
-
-  const triggerFireworkSalvo = useCallback((burstCount = 5) => {
-    salvoQueueRef.current = Math.min(salvoQueueRef.current + burstCount, 18);
   }, []);
 
   const handleToggleSound = () => {
@@ -209,8 +234,12 @@ export function ChristmasCelebrationHero({
   const handleCelebrateClick = () => {
     setCelebrationRevealed(true);
     setPreviewCountdown(null);
-    setActiveSceneIndex(4); // Focus onto the grand Midnight Fireworks backdrop
-    triggerFireworkSalvo(9);
+    setIsSequenceActive(true);
+    setIsManuallyPaused(false);
+    setIsGalleryHovered(false);
+    setActiveSceneIndex(0); // Start cinematic sequence at 01/05 and cycle through 05/05
+    setSequenceRunId((n) => n + 1);
+    triggerFireworkSalvo(10);
     onCelebrate();
 
     if (!soundEnabled) {
@@ -220,8 +249,33 @@ export function ChristmasCelebrationHero({
     celebrationAudio.playCelebrateFanfare();
   };
 
+  const handleToggleSequencePlayback = () => {
+    if (isManuallyPaused) {
+      setIsManuallyPaused(false);
+      setSequenceRunId((n) => n + 1);
+    } else {
+      setIsManuallyPaused(true);
+    }
+  };
+
+  const handleThumbnailClick = (idx: number) => {
+    if (idx === activeSceneIndex && isManuallyPaused) {
+      // Clicking the paused active thumbnail resumes the sequence smoothly
+      setIsManuallyPaused(false);
+      setSequenceRunId((n) => n + 1);
+    } else {
+      setActiveSceneIndex(idx);
+      setIsManuallyPaused(true);
+    }
+    if (HOLIDAY_SCENES[idx]?.id === 'fireworks') {
+      triggerFireworkSalvo(5);
+    }
+  };
+
   const startCountdownPreview = () => {
     setCelebrationRevealed(false);
+    setIsSequenceActive(false);
+    setIsManuallyPaused(false);
     setPreviewCountdown(5);
     setActiveSceneIndex(3);
     if (soundEnabledRef.current) {
@@ -815,20 +869,34 @@ export function ChristmasCelebrationHero({
                 </div>
               )}
 
-              {/* Featured Gifts & Candles Still Life Card */}
-              <div className="mt-4 overflow-hidden border border-[#D9B668]/20 bg-[#140C0E]">
-                <div className="relative aspect-[16/9] overflow-hidden">
-                  <img
-                    src={activeScene.image}
-                    alt={language === 'ne' ? activeScene.altNe : activeScene.altEn}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
+              {/* Featured Scene Still Card (Crossfades in sync with 5-scene gallery) */}
+              <div
+                className="mt-4 overflow-hidden border border-[#D9B668]/20 bg-[#140C0E]"
+                onMouseEnter={() => setIsGalleryHovered(true)}
+                onMouseLeave={() => setIsGalleryHovered(false)}
+              >
+                <div className="relative aspect-[16/9] overflow-hidden bg-[#0B090A]">
+                  <AnimatePresence mode="sync">
+                    <motion.img
+                      key={activeScene.id}
+                      src={activeScene.image}
+                      alt={language === 'ne' ? activeScene.altNe : activeScene.altEn}
+                      referrerPolicy="no-referrer"
+                      initial={{ opacity: 0, scale: 1.04 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{
+                        duration: prefersReducedMotion ? 0.2 : 0.9,
+                        ease: 'easeOut',
+                      }}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  </AnimatePresence>
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-[#0B090A]/85 via-transparent to-transparent"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B090A]/85 via-transparent to-transparent"
                   />
-                  <div className="absolute inset-x-3 bottom-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="absolute inset-x-3 bottom-2.5 z-10 flex items-center justify-between gap-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-medium text-[#F5DDA0]">
                       {activeScene.id === 'gifts' ? (
                         <Gift className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
@@ -855,7 +923,11 @@ export function ChristmasCelebrationHero({
         </div>
 
         {/* Bottom 5-Scene Real Christmas & New Year 2027 Photographic Gallery Switcher */}
-        <div className="pt-2">
+        <div
+          className="pt-2"
+          onMouseEnter={() => setIsGalleryHovered(true)}
+          onMouseLeave={() => setIsGalleryHovered(false)}
+        >
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#DFD5C3]/85">
             <span className="inline-flex items-center gap-1.5 tracking-[0.18em] text-[#D9B668] uppercase">
               <Heart className="h-3 w-3 text-[#E6647B]" aria-hidden="true" />
@@ -865,11 +937,40 @@ export function ChristmasCelebrationHero({
                   : 'Christmas & 2027 Celebration Gallery — Select Any Scene'}
               </span>
             </span>
-            <span className="text-[#A8998C]">
-              {language === 'ne'
-                ? 'तल हाम्रो वास्तविक प्रेम कथा सुरु हुन्छ ↓'
-                : 'Our Original Love Story Continues Below ↓'}
-            </span>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleToggleSequencePlayback}
+                aria-pressed={isManuallyPaused}
+                className="inline-flex min-h-[26px] items-center gap-1.5 border border-[#D9B668]/35 bg-[#0B090A]/75 px-2.5 text-[11px] font-medium text-[#E6CB8E] transition-colors hover:border-[#D9B668] hover:text-white"
+              >
+                {isCycling ? (
+                  <Pause className="h-3 w-3 text-[#D9B668]" aria-hidden="true" />
+                ) : (
+                  <Play className="h-3 w-3 text-[#D9B668]" aria-hidden="true" />
+                )}
+                <span>
+                  {isManuallyPaused
+                    ? language === 'ne'
+                      ? 'फेरि चलाउनुहोस्'
+                      : 'Resume Tour'
+                    : isGalleryHovered
+                    ? language === 'ne'
+                      ? 'रोकिएको (होभर)'
+                      : 'Paused on Hover'
+                    : language === 'ne'
+                    ? `चल्दैछ 0${activeSceneIndex + 1}/0${HOLIDAY_SCENES.length}`
+                    : `Auto Tour 0${activeSceneIndex + 1}/0${HOLIDAY_SCENES.length}`}
+                </span>
+              </button>
+
+              <span className="hidden text-[#A8998C] sm:inline">
+                {language === 'ne'
+                  ? 'तल हाम्रो वास्तविक प्रेम कथा सुरु हुन्छ ↓'
+                  : 'Our Original Love Story Continues Below ↓'}
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
@@ -879,12 +980,13 @@ export function ChristmasCelebrationHero({
                 <button
                   key={scene.id}
                   type="button"
-                  onClick={() => {
-                    setActiveSceneIndex(idx);
-                    if (scene.id === 'fireworks') {
-                      triggerFireworkSalvo(4);
-                    }
-                  }}
+                  onClick={() => handleThumbnailClick(idx)}
+                  aria-pressed={selected}
+                  aria-label={
+                    language === 'ne'
+                      ? `${scene.labelNe} (${idx + 1}/5)`
+                      : `${scene.labelEn} (${idx + 1}/5)`
+                  }
                   className={`group relative overflow-hidden border text-left transition-all duration-200 ${
                     selected
                       ? 'border-[#D9B668] ring-1 ring-[#D9B668]/50'
@@ -903,9 +1005,28 @@ export function ChristmasCelebrationHero({
                       className="absolute inset-0 bg-gradient-to-t from-[#0B090A]/85 via-[#0B090A]/20 to-transparent"
                     />
                   </div>
-                  <p className="absolute inset-x-2 bottom-1.5 truncate text-[11px] font-medium text-[#F6F1E7]">
-                    {language === 'ne' ? scene.labelNe : scene.labelEn}
-                  </p>
+                  <div className="absolute inset-x-2 bottom-1.5 flex items-center justify-between gap-1">
+                    <p className="truncate text-[11px] font-medium text-[#F6F1E7]">
+                      {language === 'ne' ? scene.labelNe : scene.labelEn}
+                    </p>
+                    <span className="tabular-nums shrink-0 text-[9px] text-[#E6CB8E]/80">
+                      0{idx + 1}
+                    </span>
+                  </div>
+                  {selected && isCycling && !prefersReducedMotion && (
+                    <motion.span
+                      key={`${scene.id}-${sequenceRunId}-${isSequenceActive ? 'seq' : 'amb'}`}
+                      aria-hidden="true"
+                      initial={{ scaleX: 0 }}
+                      animate={{ scaleX: 1 }}
+                      transition={{
+                        duration: activeIntervalMs / 1000,
+                        ease: 'linear',
+                      }}
+                      style={{ transformOrigin: '0% 50%' }}
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[#D9B668]"
+                    />
+                  )}
                 </button>
               );
             })}
