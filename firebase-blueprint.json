@@ -110,6 +110,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["displayName", "role", "ownerId", "updatedAt"]
+    },
+    "MemoryNote": {
+      "title": "MemoryNote",
+      "description": "Viewer or partner memory note recording place, feeling, and a short reflection for a specific photo or video.",
+      "type": "object",
+      "properties": {
+        "memoryId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "assetKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "driveFileId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 60 },
+        "location": { "type": "string", "maxLength": 140 },
+        "feeling": { "type": "string", "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["pending", "approved"], "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memoryId", "assetKey", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -140,6 +158,10 @@
     "/siteProfiles/{profileId}": {
       "schema": { "$ref": "#/entities/DeveloperProfile" },
       "description": "Public developer profile portrait configuration (read-only publicly, writable strictly by verified owner)."
+    },
+    "/memoryNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/MemoryNote" },
+      "description": "Viewer place, feeling, and memory notes submitted from photo/video lightboxes; pending by default, public once approved."
     }
   }
 }

@@ -312,6 +312,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: MemoryNote (viewer place, mood & note on photos/videos)
+    function isValidMemoryNote(data) {
+      return data.keys().hasAll(['memoryId', 'assetKey', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'memoryId', 'assetKey', 'driveFileId', 'authorName',
+          'location', 'feeling', 'note', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.memoryId is string && isValidId(data.memoryId)
+        && data.assetKey is string && data.assetKey.size() >= 1 && data.assetKey.size() <= 160
+        && (!('driveFileId' in data) || (data.driveFileId is string && data.driveFileId.size() <= 128))
+        && (!('authorName' in data) || (data.authorName is string && data.authorName.size() <= 60))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 140))
+        && (!('feeling' in data) || (data.feeling is string && data.feeling.size() <= 80))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 800))
+        && (
+          ('location' in data && data.location.size() >= 1) ||
+          ('feeling' in data && data.feeling.size() >= 1) ||
+          ('note' in data && data.note.size() >= 1)
+        )
+        && data.status in ['pending', 'approved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Site profiles: Single public 'developer' portrait doc; list scraping disabled; owner-only write
     match /siteProfiles/{profileId} {
       allow get: if profileId == 'developer';
@@ -330,6 +354,33 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow delete: if profileId == 'developer' && isOwner();
+    }
+
+    // MemoryNotes collection: Public create (pending on published memories), public read ONLY when approved, owner read/approve/delete all
+    match /memoryNotes/{noteId} {
+      allow get: if isValidId(noteId) && (existing().status == 'approved' || isOwner());
+      allow list: if existing().status == 'approved' || isOwner();
+
+      allow create: if isValidId(noteId)
+        && isValidMemoryNote(incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/memories/$(incoming().memoryId))
+        && get(/databases/$(database)/documents/memories/$(incoming().memoryId)).data.status == 'published';
+
+      allow update: if isValidId(noteId)
+        && isOwner()
+        && isValidMemoryNote(incoming())
+        && incoming().memoryId == existing().memoryId
+        && incoming().assetKey == existing().assetKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'location', 'feeling', 'note', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(noteId) && isOwner();
     }
   }
 }

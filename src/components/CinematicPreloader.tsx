@@ -15,7 +15,7 @@ export function CinematicPreloader({ language, onComplete }: CinematicPreloaderP
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
-    const duration = prefersReducedMotion ? 500 : 2350;
+    const duration = prefersReducedMotion ? 400 : 1450;
     const timer = window.setTimeout(() => {
       setVisible(false);
     }, duration);

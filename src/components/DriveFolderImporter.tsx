@@ -45,6 +45,7 @@ import {
 } from '../services/memoryService';
 import { Language, MemoryCategory, MemoryRecord } from '../types/story';
 import { formatFileSize } from '../utils/mediaOptimizer';
+import { isSuppressedAutoLabel } from './MediaGalleryPrimitives';
 
 export interface StagedFromDrivePayload {
   title: string;
@@ -101,6 +102,7 @@ interface DriveFolderImporterProps {
 
 interface ReviewEditState {
   title: string;
+  location: string;
   eventDate: string;
   category: string;
   chapterNumber: string;
@@ -237,6 +239,8 @@ export function DriveFolderImporter({
   const [selectedReviewIds, setSelectedReviewIds] = useState<Set<string>>(() => new Set());
   const [reviewKindFilter, setReviewKindFilter] = useState<'all' | 'video' | 'photo'>('all');
   const [bulkChapterNumber, setBulkChapterNumber] = useState<string>('');
+  const [bulkLocationInput, setBulkLocationInput] = useState<string>('');
+  const [bulkTitleInput, setBulkTitleInput] = useState<string>('');
   const [defaultDateFallback, setDefaultDateFallback] = useState<string>(() => getTodayIsoDate());
   const [bulkPresetId, setBulkPresetId] = useState<string>('');
   const [bulkPublishing, setBulkPublishing] = useState(false);
@@ -261,10 +265,17 @@ export function DriveFolderImporter({
         const next: Record<string, ReviewEditState> = { ...prev };
         for (const item of list) {
           if (!next[item.fileId]) {
+            const rawTitle =
+              item.suggestedTitle && !isSuppressedAutoLabel(item.suggestedTitle)
+                ? item.suggestedTitle
+                : item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+            const rawLocation =
+              item.suggestedLocation && !isSuppressedAutoLabel(item.suggestedLocation)
+                ? item.suggestedLocation
+                : '';
             next[item.fileId] = {
-              title:
-                item.suggestedTitle ||
-                item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+              title: rawTitle,
+              location: rawLocation,
               eventDate: '',
               category: item.suggestedCategory || allCategories[0] || 'Other Memories',
               chapterNumber: item.suggestedChapter ? String(item.suggestedChapter) : '',
@@ -470,7 +481,7 @@ export function DriveFolderImporter({
           eventDate: resolvedDate,
           category: edit.category,
           chapterNumber: resolvedChapter,
-          location: item.suggestedLocation,
+          location: edit.location.trim(),
           feelingTag: edit.feelingPreset,
         },
         onSaveMemory,
@@ -564,8 +575,13 @@ export function DriveFolderImporter({
         if (!item) continue;
         const current = next[fileId] || {
           title:
-            item.suggestedTitle ||
-            item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+            item.suggestedTitle && !isSuppressedAutoLabel(item.suggestedTitle)
+              ? item.suggestedTitle
+              : item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          location:
+            item.suggestedLocation && !isSuppressedAutoLabel(item.suggestedLocation)
+              ? item.suggestedLocation
+              : '',
           eventDate: '',
           category: item.suggestedCategory || allCategories[0] || 'Other Memories',
           chapterNumber: item.suggestedChapter ? String(item.suggestedChapter) : '',
@@ -586,6 +602,42 @@ export function DriveFolderImporter({
     });
   };
 
+  const applyBulkTitleAndLocation = (
+    fileIds: string[],
+    nextTitle: string,
+    nextLocation: string
+  ) => {
+    const cleanTitle = nextTitle.trim();
+    const cleanLocation = nextLocation.trim();
+    if (fileIds.length === 0 || (!cleanTitle && !cleanLocation)) return;
+    setReviewEdits((prev) => {
+      const next = { ...prev };
+      for (const fileId of fileIds) {
+        const item = reviewItems.find((r) => r.fileId === fileId);
+        if (!item) continue;
+        const current = next[fileId] || {
+          title:
+            item.suggestedTitle && !isSuppressedAutoLabel(item.suggestedTitle)
+              ? item.suggestedTitle
+              : item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          location:
+            item.suggestedLocation && !isSuppressedAutoLabel(item.suggestedLocation)
+              ? item.suggestedLocation
+              : '',
+          eventDate: '',
+          category: item.suggestedCategory || allCategories[0] || 'Other Memories',
+          chapterNumber: item.suggestedChapter ? String(item.suggestedChapter) : '',
+        };
+        next[fileId] = {
+          ...current,
+          ...(cleanTitle ? { title: cleanTitle } : {}),
+          ...(cleanLocation ? { location: cleanLocation } : {}),
+        };
+      }
+      return next;
+    });
+  };
+
   const applyChapterToItems = (fileIds: string[], chapterValue: string) => {
     if (fileIds.length === 0) return;
     setReviewEdits((prev) => {
@@ -595,8 +647,13 @@ export function DriveFolderImporter({
         if (!item) continue;
         const current = next[fileId] || {
           title:
-            item.suggestedTitle ||
-            item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+            item.suggestedTitle && !isSuppressedAutoLabel(item.suggestedTitle)
+              ? item.suggestedTitle
+              : item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          location:
+            item.suggestedLocation && !isSuppressedAutoLabel(item.suggestedLocation)
+              ? item.suggestedLocation
+              : '',
           eventDate: '',
           category: item.suggestedCategory || allCategories[0] || 'Other Memories',
           chapterNumber: '',
@@ -619,8 +676,13 @@ export function DriveFolderImporter({
         if (!item) continue;
         const current = next[fileId] || {
           title:
-            item.suggestedTitle ||
-            item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+            item.suggestedTitle && !isSuppressedAutoLabel(item.suggestedTitle)
+              ? item.suggestedTitle
+              : item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          location:
+            item.suggestedLocation && !isSuppressedAutoLabel(item.suggestedLocation)
+              ? item.suggestedLocation
+              : '',
           eventDate: '',
           category: item.suggestedCategory || allCategories[0] || 'Other Memories',
           chapterNumber: item.suggestedChapter ? String(item.suggestedChapter) : '',
@@ -741,8 +803,13 @@ export function DriveFolderImporter({
         const item = readyToPublish[idx];
         const edit = reviewEdits[item.fileId] || {
           title:
-            item.suggestedTitle ||
-            item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+            item.suggestedTitle && !isSuppressedAutoLabel(item.suggestedTitle)
+              ? item.suggestedTitle
+              : item.fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+          location:
+            item.suggestedLocation && !isSuppressedAutoLabel(item.suggestedLocation)
+              ? item.suggestedLocation
+              : '',
           eventDate: '',
           category: item.suggestedCategory || allCategories[0] || 'Other Memories',
           chapterNumber: item.suggestedChapter ? String(item.suggestedChapter) : '',
@@ -772,7 +839,7 @@ export function DriveFolderImporter({
               eventDate: resolvedDate,
               category: edit.category,
               chapterNumber: resolvedChapter,
-              location: item.suggestedLocation,
+              location: edit.location.trim(),
               feelingTag: edit.feelingPreset,
             },
             onSaveMemory,
@@ -1442,6 +1509,44 @@ export function DriveFolderImporter({
                           <span>Apply</span>
                         </button>
                       </div>
+
+                      {/* Bulk Title & Location (Place) */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={bulkTitleInput}
+                          onChange={(e) => setBulkTitleInput(e.target.value)}
+                          placeholder="Bulk Title..."
+                          aria-label="Bulk Title for selected review items"
+                          className="min-h-[36px] w-40 border border-[#D9B668]/25 bg-[#140C0E] px-2.5 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={bulkLocationInput}
+                          onChange={(e) => setBulkLocationInput(e.target.value)}
+                          placeholder="Bulk Location (place)..."
+                          aria-label="Bulk Location for selected review items"
+                          className="min-h-[36px] w-44 border border-[#D9B668]/25 bg-[#140C0E] px-2.5 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            selectedReviewIds.size === 0 ||
+                            (!bulkTitleInput.trim() && !bulkLocationInput.trim()) ||
+                            bulkPublishing
+                          }
+                          onClick={() =>
+                            applyBulkTitleAndLocation(
+                              Array.from(selectedReviewIds),
+                              bulkTitleInput,
+                              bulkLocationInput
+                            )
+                          }
+                          className="min-h-[36px] border border-[#D9B668]/35 bg-[#140C0E] px-3 text-xs text-[#E6CB8E] transition-colors hover:border-[#D9B668] disabled:opacity-40"
+                        >
+                          Update Location &amp; Title
+                        </button>
+                      </div>
                     </div>
 
                     <button
@@ -1479,7 +1584,14 @@ export function DriveFolderImporter({
                     const isVideo = isReviewVideoItem(item);
                     const isSelected = selectedReviewIds.has(item.fileId);
                     const edit = reviewEdits[item.fileId] || {
-                      title: item.suggestedTitle || item.fileName,
+                      title:
+                        item.suggestedTitle && !isSuppressedAutoLabel(item.suggestedTitle)
+                          ? item.suggestedTitle
+                          : item.fileName,
+                      location:
+                        item.suggestedLocation && !isSuppressedAutoLabel(item.suggestedLocation)
+                          ? item.suggestedLocation
+                          : '',
                       eventDate: '',
                       category: item.suggestedCategory || 'Other Memories',
                       chapterNumber: item.suggestedChapter
@@ -1616,6 +1728,7 @@ export function DriveFolderImporter({
                           <input
                             type="text"
                             value={edit.title}
+                            placeholder="Title..."
                             onChange={(e) =>
                               setReviewEdits((prev) => ({
                                 ...prev,
@@ -1623,8 +1736,37 @@ export function DriveFolderImporter({
                               }))
                             }
                             aria-label={`Title for ${item.fileName}`}
-                            className="min-h-[32px] w-full border border-[#D9B668]/20 bg-[#140C0E] px-2 text-[#F6F1E7] focus:border-[#D9B668] focus:outline-none"
+                            className="min-h-[32px] w-full border border-[#D9B668]/20 bg-[#140C0E] px-2 text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
                           />
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="text"
+                              value={edit.location}
+                              placeholder="Place / Location..."
+                              onChange={(e) =>
+                                setReviewEdits((prev) => ({
+                                  ...prev,
+                                  [item.fileId]: { ...edit, location: e.target.value },
+                                }))
+                              }
+                              aria-label={`Location for ${item.fileName}`}
+                              className="min-h-[32px] w-full border border-[#D9B668]/20 bg-[#140C0E] px-2 text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={edit.feelingPreset || ''}
+                              placeholder="Feeling / Mood..."
+                              onChange={(e) =>
+                                setReviewEdits((prev) => ({
+                                  ...prev,
+                                  [item.fileId]: { ...edit, feelingPreset: e.target.value },
+                                }))
+                              }
+                              aria-label={`Feeling for ${item.fileName}`}
+                              className="min-h-[32px] w-full border border-[#D9B668]/20 bg-[#140C0E] px-2 text-[#E6CB8E] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                            />
+                          </div>
 
                           <div className="grid grid-cols-2 gap-1.5">
                             <input

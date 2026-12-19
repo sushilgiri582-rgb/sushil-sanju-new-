@@ -1,6 +1,5 @@
 import { BOOK_CHAPTERS } from '../data/chapters';
 import { DRIVE_MEDIA_FILE_IDS } from '../data/driveMediaReferences';
-import { STORY_INVENTORY } from '../data/storyInventory';
 import { MemoryCategory, MemoryRecord } from '../types/story';
 
 export const DEFAULT_DRIVE_FOLDER_ID = '11om9XURKYFqTq7k_9MBgo5wNbyFWIkaL';
@@ -428,9 +427,6 @@ export function matchDriveItemToStory(
     }
 
     const chapterObj = BOOK_CHAPTERS.find((c) => c.number === suggestedChapter);
-    const matchingInv = STORY_INVENTORY.find(
-      (inv) => inv.proposedChapterNumber === suggestedChapter
-    );
     const cleanName = stripExtension(file.name);
 
     return {
@@ -438,11 +434,10 @@ export function matchDriveItemToStory(
       suggestedTime: timeStr,
       suggestedChapter,
       suggestedTitle:
-        matchingInv?.eventTitle ||
-        chapterObj?.title ||
         cleanName ||
-        'Captured Memory',
-      suggestedLocation: matchingInv?.location || suggestedLocation,
+        chapterObj?.title ||
+        `Memory · ${dateStr}`,
+      suggestedLocation: suggestedLocation === 'Nepal' ? '' : suggestedLocation,
       suggestedCategory,
       matchReason: `Verified ${source} date ${dateStr} → Ch. ${suggestedChapter}`,
       needsReview: false,

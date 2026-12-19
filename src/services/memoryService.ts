@@ -34,7 +34,7 @@ import {
   handleFirestoreError,
   storage,
 } from '../lib/firebase';
-import { HopeNote, MediaAsset, MemoryRecord } from '../types/story';
+import { HopeNote, MediaAsset, MemoryRecord, ViewerMemoryNote } from '../types/story';
 
 export const DRIVE_READONLY_SCOPE =
   'https://www.googleapis.com/auth/drive.readonly';
@@ -757,3 +757,252 @@ export async function deleteMemoryAndMedia(memory: MemoryRecord): Promise<void> 
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+function mapDocToViewerNote(
+  id: string,
+  data: Record<string, unknown>
+): ViewerMemoryNote {
+  return {
+    id,
+    memoryId: typeof data.memoryId === 'string' ? data.memoryId : '',
+    assetKey: typeof data.assetKey === 'string' ? data.assetKey : '',
+    driveFileId: typeof data.driveFileId === 'string' ? data.driveFileId : undefined,
+    authorName: typeof data.authorName === 'string' ? data.authorName : undefined,
+    location: typeof data.location === 'string' ? data.location : '',
+    feeling: typeof data.feeling === 'string' ? data.feeling : '',
+    note: typeof data.note === 'string' ? data.note : '',
+    status: data.status === 'approved' ? 'approved' : 'pending',
+    createdAt: timestampToIso(data.createdAt),
+    updatedAt: timestampToIso(data.updatedAt),
+  };
+}
+
+export async function fetchApprovedMemoryNotes(): Promise<ViewerMemoryNote[]> {
+  const path = 'memoryNotes';
+  try {
+    const q = query(
+      collection(db, path),
+      where('status', '==', 'approved'),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapDocToViewerNote(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAllMemoryNotesOwner(): Promise<ViewerMemoryNote[]> {
+  const path = 'memoryNotes';
+  try {
+    const q = query(collection(db, path), limit(500));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapDocToViewerNote(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createViewerMemoryNote(params: {
+  memoryId: string;
+  assetKey: string;
+  driveFileId?: string;
+  authorName?: string;
+  location: string;
+  feeling: string;
+  note: string;
+}): Promise<ViewerMemoryNote> {
+  const cleanLocation = params.location.trim().slice(0, 140);
+  const cleanFeeling = params.feeling.trim().slice(0, 80);
+  const cleanNote = params.note.trim().slice(0, 800);
+
+  if (!cleanLocation && !cleanFeeling && !cleanNote) {
+    throw new Error('Please add a place, feeling, or short note before submitting.');
+  }
+
+  const noteId = `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const path = `memoryNotes/${noteId}`;
+
+  const payload: Record<string, unknown> = {
+    memoryId: params.memoryId,
+    assetKey: params.assetKey.slice(0, 160),
+    status: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (params.driveFileId?.trim()) {
+    payload.driveFileId = params.driveFileId.trim().slice(0, 128);
+  }
+  if (params.authorName?.trim()) {
+    payload.authorName = params.authorName.trim().slice(0, 60);
+  }
+  if (cleanLocation) payload.location = cleanLocation;
+  if (cleanFeeling) payload.feeling = cleanFeeling;
+  if (cleanNote) payload.note = cleanNote;
+
+  try {
+    await setDoc(doc(db, 'memoryNotes', noteId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  const nowIso = new Date().toISOString();
+  return {
+    id: noteId,
+    memoryId: params.memoryId,
+    assetKey: params.assetKey.slice(0, 160),
+    driveFileId: params.driveFileId?.trim() || undefined,
+    authorName: params.authorName?.trim() || undefined,
+    location: cleanLocation,
+    feeling: cleanFeeling,
+    note: cleanNote,
+    status: 'pending',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export async function updateViewerMemoryNoteFields(
+  noteId: string,
+  patch: { location: string; feeling: string; note: string }
+): Promise<void> {
+  const cleanLocation = patch.location.trim().slice(0, 140);
+  const cleanFeeling = patch.feeling.trim().slice(0, 80);
+  const cleanNote = patch.note.trim().slice(0, 800);
+
+  if (!cleanLocation && !cleanFeeling && !cleanNote) {
+    throw new Error('At least one of place, feeling, or note must remain filled.');
+  }
+
+  const path = `memoryNotes/${noteId}`;
+  try {
+    await updateDoc(doc(db, 'memoryNotes', noteId), {
+      location: cleanLocation ? cleanLocation : deleteField(),
+      feeling: cleanFeeling ? cleanFeeling : deleteField(),
+      note: cleanNote ? cleanNote : deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function approveViewerMemoryNote(
+  note: ViewerMemoryNote,
+  overrides?: { location?: string; feeling?: string; note?: string }
+): Promise<ViewerMemoryNote> {
+  const cleanLocation = (overrides?.location ?? note.location).trim().slice(0, 140);
+  const cleanFeeling = (overrides?.feeling ?? note.feeling).trim().slice(0, 80);
+  const cleanNote = (overrides?.note ?? note.note).trim().slice(0, 800);
+
+  if (!cleanLocation && !cleanFeeling && !cleanNote) {
+    throw new Error('Cannot approve an empty note.');
+  }
+
+  const path = `memoryNotes/${note.id}`;
+  try {
+    await updateDoc(doc(db, 'memoryNotes', note.id), {
+      status: 'approved',
+      location: cleanLocation ? cleanLocation : deleteField(),
+      feeling: cleanFeeling ? cleanFeeling : deleteField(),
+      note: cleanNote ? cleanNote : deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  return {
+    ...note,
+    location: cleanLocation,
+    feeling: cleanFeeling,
+    note: cleanNote,
+    status: 'approved',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function deleteViewerMemoryNote(noteId: string): Promise<void> {
+  const path = `memoryNotes/${noteId}`;
+  try {
+    await deleteDoc(doc(db, 'memoryNotes', noteId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function extractFeelingFromTags(tags: string[]): string {
+  const tag = tags.find((t) => t.toLowerCase().startsWith('feeling:'));
+  return tag ? tag.slice(8).trim() : '';
+}
+
+export function mergeFeelingIntoTags(tags: string[], feeling: string): string[] {
+  const cleaned = tags.filter((t) => !t.toLowerCase().startsWith('feeling:'));
+  const nextFeeling = feeling.trim().slice(0, 48);
+  if (nextFeeling) {
+    cleaned.push(`feeling:${nextFeeling}`);
+  }
+  return Array.from(new Set(cleaned)).slice(0, 15);
+}
+
+export async function quickUpdateMemoryFields(
+  memory: MemoryRecord,
+  patch: { title?: string; location?: string; feeling?: string }
+): Promise<MemoryRecord> {
+  const nextTitle =
+    patch.title !== undefined
+      ? patch.title.trim().slice(0, 160) || `Memory · ${memory.eventDate}`
+      : memory.title;
+  const nextLocation =
+    patch.location !== undefined ? patch.location.trim().slice(0, 140) : memory.location;
+  const nextTags =
+    patch.feeling !== undefined
+      ? mergeFeelingIntoTags(memory.tags, patch.feeling)
+      : memory.tags;
+
+  const updatePayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  let changed = false;
+  if (patch.title !== undefined && nextTitle !== memory.title) {
+    updatePayload.title = nextTitle;
+    changed = true;
+  }
+  if (patch.location !== undefined && nextLocation !== (memory.location || '')) {
+    updatePayload.location = nextLocation ? nextLocation : deleteField();
+    changed = true;
+  }
+  if (patch.feeling !== undefined) {
+    const prevFeeling = extractFeelingFromTags(memory.tags);
+    if (patch.feeling.trim() !== prevFeeling) {
+      updatePayload.tags = nextTags;
+      changed = true;
+    }
+  }
+
+  if (!changed) {
+    return memory;
+  }
+
+  const path = `memories/${memory.id}`;
+  try {
+    await updateDoc(doc(db, 'memories', memory.id), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  return {
+    ...memory,
+    title: nextTitle,
+    location: nextLocation,
+    tags: nextTags,
+    updatedAt: new Date().toISOString(),
+  };
+}
+

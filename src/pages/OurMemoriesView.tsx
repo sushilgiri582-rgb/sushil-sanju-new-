@@ -4,7 +4,9 @@ import {
   BookOpen,
   Camera,
   Film,
+  Heart,
   LayoutGrid,
+  MapPin,
   Search,
   Sparkles,
 } from 'lucide-react';
@@ -16,11 +18,14 @@ import {
   DirectVideoPoster,
   GalleryMediaEntry,
   HoverExpandHint,
+  getArchiveMediaStats,
+  getPublicMemoryDisplayMeta,
   normalizeMemoryAssets,
-  sanitizePublicMediaText,
+  translateCategory,
 } from '../components/MediaGalleryPrimitives';
 import { BOOK_CHAPTERS, DEFAULT_MEMORY_CATEGORIES } from '../data/chapters';
 import { COPY } from '../data/i18n';
+import { useViewerMemoryNotes } from '../services/viewerNotesStore';
 import { BookChapter, Language, MemoryRecord, PageId } from '../types/story';
 
 interface OurMemoriesViewProps {
@@ -65,6 +70,7 @@ export function OurMemoriesView({
 }: OurMemoriesViewProps) {
   const t = COPY[language];
   const prefersReducedMotion = useReducedMotion();
+  const { publicNotes } = useViewerMemoryNotes();
 
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
   const [organizationMode, setOrganizationMode] = useState<'chapters' | 'grid'>(
@@ -76,6 +82,11 @@ export function OurMemoriesView({
   const [monthFilter, setMonthFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  const archiveStats = useMemo(
+    () => getArchiveMediaStats(publishedMemories),
+    [publishedMemories]
+  );
 
   const allCategories = useMemo(
     () => Array.from(new Set([...DEFAULT_MEMORY_CATEGORIES, ...customCategories])),
@@ -107,17 +118,6 @@ export function OurMemoriesView({
       if (categoryFilter !== 'all' && memory.category !== categoryFilter) return;
       if (yearFilter !== 'all' && !memory.eventDate.startsWith(yearFilter)) return;
       if (monthFilter !== 'all' && memory.eventDate.slice(5, 7) !== monthFilter) return;
-      if (
-        q &&
-        !memory.title.toLowerCase().includes(q) &&
-        !(memory.titleNe?.toLowerCase().includes(q) ?? false) &&
-        !memory.location.toLowerCase().includes(q) &&
-        !memory.description.toLowerCase().includes(q) &&
-        !memory.tags.some((tag) => tag.toLowerCase().includes(q))
-      ) {
-        return;
-      }
-
       const normalized = normalizeMemoryAssets(memory);
       for (const entry of normalized.all) {
         const key =
@@ -126,6 +126,26 @@ export function OurMemoriesView({
           entry.asset.displayUrl ||
           `${memory.id}-${entry.asset.fileName}`;
         if (!key || seenKeys.has(key)) continue;
+
+        if (q) {
+          const meta = getPublicMemoryDisplayMeta(memory, language, entry.asset, publicNotes);
+          const haystack = [
+            meta.title,
+            meta.location,
+            meta.feeling,
+            meta.note,
+            meta.caption,
+            entry.asset.fileName,
+            memory.eventDate,
+            memory.category,
+            ...memory.tags,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(q)) continue;
+        }
+
         seenKeys.add(key);
         list.push(entry);
       }
@@ -139,6 +159,8 @@ export function OurMemoriesView({
     yearFilter,
     monthFilter,
     searchQuery,
+    language,
+    publicNotes,
   ]);
 
   const tabCounts = useMemo(() => {
@@ -202,11 +224,11 @@ export function OurMemoriesView({
 
   const renderGalleryCard = (entry: GalleryMediaEntry, idx: number, masonry = false) => {
     const globalIdx = lightboxIndexLookup.get(entry) ?? idx;
-    const rawCaption = sanitizePublicMediaText(entry.asset.caption);
-    const title = sanitizePublicMediaText(
-      language === 'ne' && entry.memory.titleNe
-        ? entry.memory.titleNe
-        : entry.memory.title
+    const meta = getPublicMemoryDisplayMeta(
+      entry.memory,
+      language,
+      entry.asset,
+      publicNotes
     );
 
     return (
@@ -221,8 +243,8 @@ export function OurMemoriesView({
             onClick={() => setLightboxIndex(globalIdx)}
             aria-label={
               entry.mediaKind === 'video'
-                ? `${language === 'ne' ? 'भिडियो प्ले गर्नुहोस्' : 'Play video'}: ${title}`
-                : `${language === 'ne' ? 'तस्बिर हेर्नुहोस्' : 'View photo'}: ${title}`
+                ? `${language === 'ne' ? 'भिडियो प्ले गर्नुहोस्' : 'Play video'}: ${meta.title}`
+                : `${language === 'ne' ? 'तस्बिर हेर्नुहोस्' : 'View photo'}: ${meta.title}`
             }
             className="relative block w-full overflow-hidden bg-[#0B090A] focus-visible:outline-2 focus-visible:outline-[#D9B668]"
           >
@@ -231,7 +253,7 @@ export function OurMemoriesView({
                 <DirectPhotoImage
                   asset={entry.asset}
                   memory={entry.memory}
-                  alt={rawCaption || title}
+                  alt={meta.caption || meta.title}
                   className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.05]"
                 />
                 <HoverExpandHint />
@@ -241,7 +263,7 @@ export function OurMemoriesView({
                 <DirectVideoPoster
                   asset={entry.asset}
                   memory={entry.memory}
-                  title={title || entry.asset.fileName}
+                  title={meta.caption || meta.title || entry.asset.fileName}
                   language={language}
                 />
               </div>
@@ -258,17 +280,37 @@ export function OurMemoriesView({
                   ? language === 'ne'
                     ? `अध्याय ${String(entry.memory.chapterNumber).padStart(2, '0')}`
                     : `Chapter ${String(entry.memory.chapterNumber).padStart(2, '0')}`
-                  : entry.memory.category}
+                  : translateCategory(entry.memory.category, language)}
               </span>
             </div>
             <p className="font-display mt-1 truncate text-lg text-[#F6F1E7] transition-colors group-hover:text-[#E6CB8E]">
-              {title}
+              {meta.title}
             </p>
-            {rawCaption && rawCaption !== title && (
-              <p className="mt-0.5 line-clamp-1 text-xs text-[#DFD5C3]/75">
-                {rawCaption}
-              </p>
+            {(meta.location || meta.feeling) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#DFD5C3]/85">
+                {meta.location && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3 w-3 text-[#D9B668]" aria-hidden="true" />
+                    <span className="truncate">{meta.location}</span>
+                  </span>
+                )}
+                {meta.feeling && (
+                  <span className="inline-flex items-center gap-1 text-[#E6CB8E]">
+                    <Heart className="h-3 w-3 text-[#D9B668]" aria-hidden="true" />
+                    <span className="truncate">{meta.feeling}</span>
+                  </span>
+                )}
+              </div>
             )}
+            {meta.note ? (
+              <p className="mt-1.5 line-clamp-2 text-xs italic text-[#DFD5C3]/80">
+                “{meta.note}”
+              </p>
+            ) : meta.caption && meta.caption !== meta.title ? (
+              <p className="mt-1 line-clamp-1 text-xs text-[#DFD5C3]/70">
+                {meta.caption}
+              </p>
+            ) : null}
           </figcaption>
         </figure>
       </ArchivalMediaFrame>
@@ -298,6 +340,11 @@ export function OurMemoriesView({
               </h1>
               <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#DFD5C3]">
                 {t.noFakePhotosNotice}
+              </p>
+              <p className="tabular-nums mt-3 text-xs tracking-wider text-[#D9B668]/90">
+                {language === 'ne'
+                  ? `प्रमाणित अभिलेख: ${archiveStats.memoryCount} सम्झनाहरू · ${archiveStats.photoCount} तस्बिर · ${archiveStats.videoCount} भिडियो · ${archiveStats.populatedChapterCount}/२३ अध्याय`
+                  : `Archive Summary: ${archiveStats.memoryCount} memories · ${archiveStats.photoCount} photos · ${archiveStats.videoCount} videos · ${archiveStats.populatedChapterCount}/23 chapters`}
               </p>
             </div>
 
@@ -451,7 +498,7 @@ export function OurMemoriesView({
               </option>
               {allCategories.map((cat) => (
                 <option key={cat} value={cat}>
-                  {cat}
+                  {translateCategory(cat, language)}
                 </option>
               ))}
             </select>

@@ -4,28 +4,43 @@ import {
   ArrowLeft,
   Calendar,
   Camera,
+  Check,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   Edit3,
   ExternalLink,
   Film,
+  Heart,
+  Loader2,
   Lock,
   LogOut,
+  MapPin,
+  MessageSquareHeart,
   Plus,
   Search,
-  ShieldCheck,
+  Sparkles,
+  Square,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { DriveFolderImporter } from '../components/DriveFolderImporter';
-import { DirectPhotoImage } from '../components/MediaGalleryPrimitives';
+import {
+  DirectPhotoImage,
+  DirectVideoPoster,
+  getArchiveMediaStats,
+  isSuppressedAutoLabel,
+  normalizeMemoryAssets,
+} from '../components/MediaGalleryPrimitives';
 import { BOOK_CHAPTERS, DEFAULT_MEMORY_CATEGORIES } from '../data/chapters';
 import { DRIVE_MEDIA_FILE_IDS } from '../data/driveMediaReferences';
 import { smoothScrollToTop } from '../hooks/useLenisScroll';
 import {
+  extractFeelingFromTags,
+  mergeFeelingIntoTags,
   StagedPhotoUpload,
   StagedVideoUpload,
   uploadMemoryMediaBundle,
@@ -34,8 +49,20 @@ import {
   DEVELOPER_IDENTITY,
   DeveloperProfileData,
 } from '../services/developerProfileService';
+import {
+  approveOwnerViewerNoteAndSync,
+  deleteOwnerViewerNoteAndSync,
+  editOwnerViewerNoteFieldsAndSync,
+  getCanonicalAssetKey,
+  useViewerMemoryNotes,
+} from '../services/viewerNotesStore';
 import { DeveloperFloralEmblem } from '../components/DeveloperFloralEmblem';
-import { Language, MemoryCategory, MemoryRecord } from '../types/story';
+import {
+  Language,
+  MemoryCategory,
+  MemoryRecord,
+  ViewerMemoryNote,
+} from '../types/story';
 import { formatFileSize, processImageForArchive } from '../utils/mediaOptimizer';
 
 interface MyMemoriesAdminViewProps {
@@ -73,6 +100,10 @@ interface MyMemoriesAdminViewProps {
     chapterNumber?: number;
     existingCreatedAt?: string;
   }) => Promise<void>;
+  onQuickUpdateMemory: (
+    mem: MemoryRecord,
+    patch: { title?: string; location?: string; feeling?: string }
+  ) => Promise<MemoryRecord>;
   onDeleteMemory: (mem: MemoryRecord) => Promise<void>;
   onTogglePublish: (mem: MemoryRecord) => Promise<void>;
   onExitAdmin: () => void;
@@ -102,6 +133,381 @@ interface PendingVideoItem {
 
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 
+interface InlineMemoryQuickFieldsProps {
+  memory: MemoryRecord;
+  onQuickUpdate: (
+    mem: MemoryRecord,
+    patch: { title?: string; location?: string; feeling?: string }
+  ) => Promise<MemoryRecord>;
+}
+
+function InlineMemoryQuickFields({
+  memory,
+  onQuickUpdate,
+}: InlineMemoryQuickFieldsProps) {
+  const savedFeeling = extractFeelingFromTags(memory.tags || []);
+  const [titleDraft, setTitleDraft] = useState(memory.title);
+  const [locationDraft, setLocationDraft] = useState(memory.location || '');
+  const [feelingDraft, setFeelingDraft] = useState(savedFeeling);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+
+  useEffect(() => {
+    setTitleDraft(memory.title);
+  }, [memory.title]);
+
+  useEffect(() => {
+    setLocationDraft(memory.location || '');
+  }, [memory.location]);
+
+  useEffect(() => {
+    setFeelingDraft(savedFeeling);
+  }, [savedFeeling]);
+
+  const commitField = async (patch: {
+    title?: string;
+    location?: string;
+    feeling?: string;
+  }) => {
+    const titleChanged =
+      patch.title !== undefined && patch.title.trim() !== memory.title;
+    const locationChanged =
+      patch.location !== undefined &&
+      patch.location.trim() !== (memory.location || '');
+    const feelingChanged =
+      patch.feeling !== undefined && patch.feeling.trim() !== savedFeeling;
+
+    if (!titleChanged && !locationChanged && !feelingChanged) return;
+
+    setSaveState('saving');
+    try {
+      await onQuickUpdate(memory, patch);
+      setSaveState('saved');
+      window.setTimeout(() => {
+        setSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
+      }, 1800);
+    } catch {
+      setSaveState('error');
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-2 border-t border-[#D9B668]/15 pt-3">
+      <div className="flex items-center justify-between gap-2 text-[10px]">
+        <span className="tracking-[0.14em] text-[#A8998C] uppercase">
+          Auto-Save on Blur
+        </span>
+        {saveState === 'saving' && (
+          <span className="inline-flex items-center gap-1 text-[#D9B668]">
+            <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
+            Saving...
+          </span>
+        )}
+        {saveState === 'saved' && (
+          <span className="inline-flex items-center gap-1 text-emerald-300">
+            <Check className="h-2.5 w-2.5" aria-hidden="true" />
+            Saved
+          </span>
+        )}
+        {saveState === 'error' && (
+          <span className="text-red-300">Save failed</span>
+        )}
+      </div>
+
+      <input
+        type="text"
+        value={titleDraft}
+        onChange={(e) => setTitleDraft(e.target.value)}
+        onBlur={() => void commitField({ title: titleDraft })}
+        placeholder="Custom title..."
+        aria-label={`Edit title for ${memory.title}`}
+        className="min-h-[34px] w-full border border-[#D9B668]/20 bg-[#140C0E] px-2.5 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+      />
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className="relative">
+          <MapPin
+            className="pointer-events-none absolute top-1/2 left-2 h-3 w-3 -translate-y-1/2 text-[#D9B668]"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={locationDraft}
+            onChange={(e) => setLocationDraft(e.target.value)}
+            onBlur={() => void commitField({ location: locationDraft })}
+            placeholder="Location / place..."
+            aria-label={`Edit location for ${memory.title}`}
+            className="min-h-[34px] w-full border border-[#D9B668]/20 bg-[#140C0E] pr-2 pl-6 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+          />
+        </div>
+
+        <div className="relative">
+          <Heart
+            className="pointer-events-none absolute top-1/2 left-2 h-3 w-3 -translate-y-1/2 text-[#D9B668]"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={feelingDraft}
+            onChange={(e) => setFeelingDraft(e.target.value)}
+            onBlur={() => void commitField({ feeling: feelingDraft })}
+            placeholder="Feeling / mood..."
+            aria-label={`Edit feeling for ${memory.title}`}
+            className="min-h-[34px] w-full border border-[#D9B668]/20 bg-[#140C0E] pr-2 pl-6 text-xs text-[#E6CB8E] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface PendingViewerNoteCardProps {
+  note: ViewerMemoryNote;
+  parentMemory?: MemoryRecord;
+  language: Language;
+  onSyncParentMemory: (
+    mem: MemoryRecord,
+    patch: { location?: string; feeling?: string }
+  ) => Promise<MemoryRecord>;
+  onFeedback: (msg: { type: 'success' | 'error'; text: string }) => void;
+}
+
+function PendingViewerNoteCard({
+  note,
+  parentMemory,
+  language,
+  onSyncParentMemory,
+  onFeedback,
+}: PendingViewerNoteCardProps) {
+  const [locationDraft, setLocationDraft] = useState(note.location);
+  const [feelingDraft, setFeelingDraft] = useState(note.feeling);
+  const [noteDraft, setNoteDraft] = useState(note.note);
+  const [syncToParent, setSyncToParent] = useState(true);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setLocationDraft(note.location);
+    setFeelingDraft(note.feeling);
+    setNoteDraft(note.note);
+  }, [note.location, note.feeling, note.note]);
+
+  const matchedAssetEntry = useMemo(() => {
+    if (!parentMemory) return null;
+    const normalized = normalizeMemoryAssets(parentMemory);
+    return (
+      normalized.all.find(
+        (e) =>
+          (note.driveFileId && e.driveFileId === note.driveFileId) ||
+          getCanonicalAssetKey(e.asset, parentMemory) === note.assetKey ||
+          e.asset.id === note.assetKey
+      ) || normalized.all[0] || null
+    );
+  }, [parentMemory, note.driveFileId, note.assetKey]);
+
+  const handleAutoSave = async () => {
+    const loc = locationDraft.trim();
+    const feel = feelingDraft.trim();
+    const body = noteDraft.trim();
+    if (
+      loc === note.location &&
+      feel === note.feeling &&
+      body === note.note
+    ) {
+      return;
+    }
+    if (!loc && !feel && !body) return;
+    setSaveState('saving');
+    try {
+      await editOwnerViewerNoteFieldsAndSync(note.id, {
+        location: loc,
+        feeling: feel,
+        note: body,
+      });
+      setSaveState('saved');
+      window.setTimeout(() => {
+        setSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
+      }, 1800);
+    } catch {
+      setSaveState('error');
+    }
+  };
+
+  const handleApprove = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const approved = await approveOwnerViewerNoteAndSync(note, {
+        location: locationDraft,
+        feeling: feelingDraft,
+        note: noteDraft,
+      });
+      if (syncToParent && parentMemory && (approved.location || approved.feeling)) {
+        await onSyncParentMemory(parentMemory, {
+          ...(approved.location ? { location: approved.location } : {}),
+          ...(approved.feeling ? { feeling: approved.feeling } : {}),
+        });
+      }
+      onFeedback({
+        type: 'success',
+        text: `Approved viewer note${
+          syncToParent && parentMemory ? ` and synced Place/Feeling onto "${parentMemory.title}".` : '.'
+        }`,
+      });
+    } catch (err) {
+      onFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to approve viewer note.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDismiss = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await deleteOwnerViewerNoteAndSync(note.id);
+      onFeedback({ type: 'success', text: 'Dismissed viewer note.' });
+    } catch (err) {
+      onFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to dismiss viewer note.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="border border-amber-400/35 bg-[#0B090A] p-4">
+      <div className="flex items-start gap-3">
+        {matchedAssetEntry && (
+          <div className="h-16 w-20 shrink-0 overflow-hidden border border-[#D9B668]/20 bg-[#140C0E]">
+            {matchedAssetEntry.mediaKind === 'photo' ? (
+              <DirectPhotoImage
+                asset={matchedAssetEntry.asset}
+                memory={parentMemory}
+                alt={parentMemory?.title || 'Memory thumbnail'}
+                compact
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <DirectVideoPoster
+                asset={matchedAssetEntry.asset}
+                memory={parentMemory}
+                title={parentMemory?.title || 'Video'}
+                language={language}
+                compact
+              />
+            )}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+            <span className="font-semibold tracking-wider text-[#E6CB8E] uppercase">
+              {note.authorName || 'Visitor'} ·{' '}
+              <span
+                className={
+                  note.status === 'approved' ? 'text-emerald-300' : 'text-amber-300'
+                }
+              >
+                {note.status === 'approved' ? 'Approved' : 'Pending'}
+              </span>
+            </span>
+            {saveState === 'saving' && (
+              <span className="text-[#D9B668]">Saving...</span>
+            )}
+            {saveState === 'saved' && (
+              <span className="text-emerald-300">Saved</span>
+            )}
+            {saveState === 'error' && (
+              <span className="text-red-300">Error</span>
+            )}
+          </div>
+          <p className="mt-0.5 truncate text-xs font-medium text-[#F6F1E7]">
+            {parentMemory
+              ? `${parentMemory.eventDate} · ${parentMemory.title}`
+              : `Memory ID: ${note.memoryId}`}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <input
+          type="text"
+          value={locationDraft}
+          onChange={(e) => setLocationDraft(e.target.value)}
+          onBlur={() => void handleAutoSave()}
+          placeholder="Place / Location..."
+          className="min-h-[34px] w-full border border-[#D9B668]/20 bg-[#140C0E] px-2.5 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+        />
+        <input
+          type="text"
+          value={feelingDraft}
+          onChange={(e) => setFeelingDraft(e.target.value)}
+          onBlur={() => void handleAutoSave()}
+          placeholder="Feeling / Mood..."
+          className="min-h-[34px] w-full border border-[#D9B668]/20 bg-[#140C0E] px-2.5 text-xs text-[#E6CB8E] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+        />
+      </div>
+
+      <textarea
+        rows={2}
+        value={noteDraft}
+        onChange={(e) => setNoteDraft(e.target.value)}
+        onBlur={() => void handleAutoSave()}
+        placeholder="Short memory note..."
+        className="mt-2 w-full border border-[#D9B668]/20 bg-[#140C0E] p-2.5 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+      />
+
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        {note.status === 'pending' && parentMemory ? (
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#DFD5C3]">
+            <input
+              type="checkbox"
+              checked={syncToParent}
+              onChange={(e) => setSyncToParent(e.target.checked)}
+              className="h-3.5 w-3.5 accent-[#D9B668]"
+            />
+            <span>Sync Place &amp; Feeling to memory</span>
+          </label>
+        ) : (
+          <span />
+        )}
+
+        <div className="flex items-center gap-2">
+          {note.status === 'pending' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleApprove()}
+              className="inline-flex min-h-[34px] items-center gap-1.5 bg-[#D9B668] px-3 text-[11px] font-semibold text-[#0B090A] transition-colors hover:bg-[#E6CB8E] disabled:opacity-50"
+            >
+              {busy ? (
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+              )}
+              <span>Approve</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDismiss()}
+            aria-label="Dismiss viewer note"
+            className="inline-flex min-h-[34px] items-center gap-1 border border-red-500/30 px-2.5 text-[11px] text-red-300 transition-colors hover:border-red-400 disabled:opacity-50"
+          >
+            <Trash2 className="h-3 w-3" aria-hidden="true" />
+            <span>Dismiss</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MyMemoriesAdminView({
   language,
   authReady,
@@ -117,11 +523,13 @@ export function MyMemoriesAdminView({
   onSignOut,
   onAddCategory,
   onSaveMemory,
+  onQuickUpdateMemory,
   onDeleteMemory,
   onTogglePublish,
   onExitAdmin,
 }: MyMemoriesAdminViewProps) {
   const prefersReducedMotion = useReducedMotion();
+  const { ownerNotes, pendingOwnerNotes } = useViewerMemoryNotes();
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const devPhotoInputRef = useRef<HTMLInputElement | null>(null);
@@ -131,12 +539,15 @@ export function MyMemoriesAdminView({
   const [signingIn, setSigningIn] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
+  const [titleNe, setTitleNe] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [eventTime, setEventTime] = useState('');
   const [location, setLocation] = useState('');
+  const [feeling, setFeeling] = useState('');
   const [category, setCategory] = useState<MemoryCategory>('Romantic Moments');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [description, setDescription] = useState('');
+  const [descriptionNe, setDescriptionNe] = useState('');
   const [chapterNumber, setChapterNumber] = useState<string>('');
   const [tagsText, setTagsText] = useState('');
   const [status, setStatus] = useState<'draft' | 'published'>('draft');
@@ -154,17 +565,48 @@ export function MyMemoriesAdminView({
     text: string;
   } | null>(null);
 
-  // Management filters
+  // Management filters & bulk controls
   const [searchTerm, setSearchTerm] = useState('');
   const [filterYear, setFilterYear] = useState('all');
   const [filterMonth, setFilterMonth] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
   const [confirmDeleteMem, setConfirmDeleteMem] = useState<MemoryRecord | null>(null);
   const [driveDrawerOpen, setDriveDrawerOpen] = useState(false);
+  const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [bulkTitle, setBulkTitle] = useState('');
+  const [bulkFeeling, setBulkFeeling] = useState('');
+  const [bulkLocation, setBulkLocation] = useState('');
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [showApprovedNotes, setShowApprovedNotes] = useState(false);
 
   const allCategories = useMemo(
     () => Array.from(new Set([...DEFAULT_MEMORY_CATEGORIES, ...customCategories])),
     [customCategories]
+  );
+
+  const archiveStats = useMemo(() => getArchiveMediaStats(memories), [memories]);
+
+  const legacyWalletMemories = useMemo(
+    () =>
+      memories.filter(
+        (m) =>
+          isSuppressedAutoLabel(m.title) ||
+          isSuppressedAutoLabel(m.location)
+      ),
+    [memories]
+  );
+
+  const memoryById = useMemo(() => {
+    const map = new Map<string, MemoryRecord>();
+    for (const m of memories) map.set(m.id, m);
+    return map;
+  }, [memories]);
+
+  const approvedOwnerNotes = useMemo(
+    () => ownerNotes.filter((n) => n.status === 'approved'),
+    [ownerNotes]
   );
 
   const filteredMemories = useMemo(() => {
@@ -396,11 +838,14 @@ export function MyMemoriesAdminView({
   const resetForm = () => {
     setEditingId(null);
     setTitle('');
+    setTitleNe('');
     setEventDate('');
     setEventTime('');
     setLocation('');
+    setFeeling('');
     setCategory('Romantic Moments');
     setDescription('');
+    setDescriptionNe('');
     setChapterNumber('');
     setTagsText('');
     setStatus('draft');
@@ -412,13 +857,20 @@ export function MyMemoriesAdminView({
   const handleStartEdit = (mem: MemoryRecord) => {
     setEditingId(mem.id);
     setTitle(mem.title);
+    setTitleNe(mem.titleNe ?? '');
     setEventDate(mem.eventDate);
     setEventTime(mem.eventTime ?? '');
     setLocation(mem.location);
+    setFeeling(extractFeelingFromTags(mem.tags || []));
     setCategory(mem.category);
     setDescription(mem.description);
+    setDescriptionNe(mem.descriptionNe ?? '');
     setChapterNumber(mem.chapterNumber ? String(mem.chapterNumber) : '');
-    setTagsText(mem.tags.join(', '));
+    setTagsText(
+      (mem.tags || [])
+        .filter((t) => !t.toLowerCase().startsWith('feeling:'))
+        .join(', ')
+    );
     setStatus(mem.status);
     setPendingPhotos(
       mem.photos.map((p) => ({
@@ -495,17 +947,22 @@ export function MyMemoriesAdminView({
         memoryId,
         isEdit: Boolean(editingId),
         title: title.trim(),
+        titleNe: titleNe.trim() || undefined,
         eventDate,
         eventTime: eventTime || undefined,
         location: location.trim(),
         category,
         description: description.trim(),
+        descriptionNe: descriptionNe.trim() || undefined,
         photos: uploadedMedia.photos,
         videos: uploadedMedia.videos,
-        tags: tagsText
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean),
+        tags: mergeFeelingIntoTags(
+          tagsText
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean),
+          feeling
+        ),
         status,
         chapterNumber: chapterNumber ? Number(chapterNumber) : undefined,
         existingCreatedAt: existingRecord?.createdAt,
@@ -585,6 +1042,50 @@ export function MyMemoriesAdminView({
       </section>
 
       <section className="relative z-10 mx-auto max-w-6xl space-y-12 px-5 py-12 sm:px-8">
+        {/* Reconciled Archive Counts Audit Bar */}
+        <div className="grid grid-cols-2 gap-3 border border-[#D9B668]/25 bg-[#140C0E] p-4 sm:grid-cols-5">
+          <div className="border border-[#D9B668]/15 bg-[#0B090A] p-3">
+            <p className="text-[10px] tracking-[0.16em] text-[#A8998C] uppercase">
+              Total Memories
+            </p>
+            <p className="font-display tabular-nums mt-1 text-2xl text-[#F6F1E7]">
+              {archiveStats.memoryCount}
+            </p>
+          </div>
+          <div className="border border-[#D9B668]/15 bg-[#0B090A] p-3">
+            <p className="text-[10px] tracking-[0.16em] text-[#A8998C] uppercase">
+              Unique Photos
+            </p>
+            <p className="font-display tabular-nums mt-1 text-2xl text-[#E6CB8E]">
+              {archiveStats.photoCount}
+            </p>
+          </div>
+          <div className="border border-[#D9B668]/15 bg-[#0B090A] p-3">
+            <p className="text-[10px] tracking-[0.16em] text-[#A8998C] uppercase">
+              Unique Videos
+            </p>
+            <p className="font-display tabular-nums mt-1 text-2xl text-[#F6F1E7]">
+              {archiveStats.videoCount}
+            </p>
+          </div>
+          <div className="border border-[#D9B668]/15 bg-[#0B090A] p-3">
+            <p className="text-[10px] tracking-[0.16em] text-[#A8998C] uppercase">
+              Chapters Linked
+            </p>
+            <p className="font-display tabular-nums mt-1 text-2xl text-[#F6F1E7]">
+              {archiveStats.populatedChapterCount} / 23
+            </p>
+          </div>
+          <div className="border border-[#D9B668]/15 bg-[#0B090A] p-3">
+            <p className="text-[10px] tracking-[0.16em] text-[#A8998C] uppercase">
+              Firebase Storage
+            </p>
+            <p className="font-display tabular-nums mt-1 text-2xl text-[#DFD5C3]">
+              {archiveStats.storageMediaCount}
+            </p>
+          </div>
+        </div>
+
         <DriveFolderImporter
           language={language}
           ownerUser={ownerUser}
@@ -807,16 +1308,30 @@ export function MyMemoriesAdminView({
 
               {/* Memory Metadata Fields */}
               <div className="mt-7 space-y-4 border-t border-[#D9B668]/15 pt-6">
-                <div>
-                  <label className="block text-xs text-[#DFD5C3]">Memory Title *</label>
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g., Suryabinayak Mandir Visit"
-                    className="mt-1.5 min-h-[44px] w-full border border-[#D9B668]/25 bg-[#0B090A] px-3.5 text-sm text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
-                  />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs text-[#DFD5C3]">Memory Title (English) *</label>
+                    <input
+                      type="text"
+                      required
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="e.g., Suryabinayak Mandir Visit"
+                      className="mt-1.5 min-h-[44px] w-full border border-[#D9B668]/25 bg-[#0B090A] px-3.5 text-sm text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-nepali block text-xs text-[#DFD5C3]">
+                      नेपाली शीर्षक (Nepali Title · Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={titleNe}
+                      onChange={(e) => setTitleNe(e.target.value)}
+                      placeholder="जस्तै: सूर्यविनायक मन्दिर भ्रमण"
+                      className="font-nepali mt-1.5 min-h-[44px] w-full border border-[#D9B668]/25 bg-[#0B090A] px-3.5 text-sm text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -870,6 +1385,19 @@ export function MyMemoriesAdminView({
                   </div>
                 </div>
 
+                <div>
+                  <label className="block text-xs text-[#DFD5C3]">
+                    Feeling / Mood (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={feeling}
+                    onChange={(e) => setFeeling(e.target.value)}
+                    placeholder="e.g., Warm & Happy, Grateful, Peaceful..."
+                    className="mt-1.5 min-h-[44px] w-full border border-[#D9B668]/25 bg-[#0B090A] px-3.5 text-sm text-[#E6CB8E] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                  />
+                </div>
+
                 {/* Custom Category Creation */}
                 <div className="flex gap-2">
                   <input
@@ -907,17 +1435,31 @@ export function MyMemoriesAdminView({
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-xs text-[#DFD5C3]">
-                    Long Description / Story
-                  </label>
-                  <textarea
-                    rows={5}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Write the full memory details in English or नेपाली..."
-                    className="mt-1.5 w-full border border-[#D9B668]/25 bg-[#0B090A] p-3.5 text-sm leading-relaxed text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
-                  />
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs text-[#DFD5C3]">
+                      Long Description / Story (English)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Write the full memory details in English..."
+                      className="mt-1.5 w-full border border-[#D9B668]/25 bg-[#0B090A] p-3.5 text-sm leading-relaxed text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-nepali block text-xs text-[#DFD5C3]">
+                      नेपाली विवरण (Nepali Description · Optional)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={descriptionNe}
+                      onChange={(e) => setDescriptionNe(e.target.value)}
+                      placeholder="यस सम्झनाको नेपाली विवरण लेख्नुहोस्..."
+                      className="font-nepali mt-1.5 w-full border border-[#D9B668]/25 bg-[#0B090A] p-3.5 text-sm leading-relaxed text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -1120,10 +1662,78 @@ export function MyMemoriesAdminView({
               </div>
             </div>
 
+            {/* Pending Viewer Notes Moderation Panel (One-Click Approve + Auto-Save on Blur) */}
+            <div className="border border-amber-400/35 bg-[#140C0E] p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9B668]/15 pb-3">
+                <div>
+                  <p className="inline-flex items-center gap-1.5 text-[11px] tracking-[0.2em] text-amber-300 uppercase">
+                    <MessageSquareHeart className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Pending Viewer Notes</span>
+                  </p>
+                  <h2 className="font-display mt-1 text-2xl text-[#F6F1E7]">
+                    Moderation ({pendingOwnerNotes.length})
+                  </h2>
+                </div>
+                {approvedOwnerNotes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowApprovedNotes((v) => !v)}
+                    className="border border-[#D9B668]/25 px-2.5 py-1 text-[11px] text-[#E6CB8E] hover:border-[#D9B668]"
+                  >
+                    {showApprovedNotes
+                      ? 'Hide Approved'
+                      : `Show Approved (${approvedOwnerNotes.length})`}
+                  </button>
+                )}
+              </div>
+
+              <div className="mt-4 space-y-3">
+                {pendingOwnerNotes.length > 0 ? (
+                  pendingOwnerNotes.map((note) => (
+                    <PendingViewerNoteCard
+                      key={note.id}
+                      note={note}
+                      parentMemory={memoryById.get(note.memoryId)}
+                      language={language}
+                      onSyncParentMemory={onQuickUpdateMemory}
+                      onFeedback={setFeedback}
+                    />
+                  ))
+                ) : (
+                  <p className="border border-dashed border-[#D9B668]/20 p-4 text-center text-xs text-[#A8998C]">
+                    No pending viewer notes awaiting approval.
+                  </p>
+                )}
+
+                {showApprovedNotes && approvedOwnerNotes.length > 0 && (
+                  <div className="space-y-3 border-t border-[#D9B668]/15 pt-3">
+                    <p className="text-[10px] tracking-[0.18em] text-[#D9B668] uppercase">
+                      Approved Live Notes ({approvedOwnerNotes.length})
+                    </p>
+                    {approvedOwnerNotes.map((note) => (
+                      <PendingViewerNoteCard
+                        key={note.id}
+                        note={note}
+                        parentMemory={memoryById.get(note.memoryId)}
+                        language={language}
+                        onSyncParentMemory={onQuickUpdateMemory}
+                        onFeedback={setFeedback}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="border border-[#D9B668]/20 bg-[#140C0E] p-6">
-              <h2 className="font-display text-2xl text-[#F6F1E7]">
-                Managed Memories ({memories.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-2xl text-[#F6F1E7]">
+                  Managed Memories ({memories.length})
+                </h2>
+                <span className="tabular-nums text-[11px] text-[#A8998C]">
+                  {selectedMemoryIds.size} selected
+                </span>
+              </div>
 
               <div className="mt-4 space-y-3">
                 <div className="relative">
@@ -1184,89 +1794,312 @@ export function MyMemoriesAdminView({
                     })}
                   </select>
                 </div>
+
+                {/* Bulk Selection, Update Location & Title, and Clear Old Wallet Caption */}
+                <div className="space-y-2.5 border border-[#D9B668]/25 bg-[#0B090A] p-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          filteredMemories.length > 0 &&
+                          filteredMemories.every((m) => selectedMemoryIds.has(m.id))
+                        ) {
+                          setSelectedMemoryIds(new Set());
+                        } else {
+                          setSelectedMemoryIds(
+                            new Set(filteredMemories.map((m) => m.id))
+                          );
+                        }
+                      }}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 border border-[#D9B668]/30 px-2.5 text-[#DFD5C3] hover:border-[#D9B668]"
+                    >
+                      {filteredMemories.length > 0 &&
+                      filteredMemories.every((m) => selectedMemoryIds.has(m.id)) ? (
+                        <CheckSquare className="h-3.5 w-3.5 text-[#D9B668]" />
+                      ) : (
+                        <Square className="h-3.5 w-3.5 text-[#D9B668]" />
+                      )}
+                      <span>Select All</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={legacyWalletMemories.length === 0}
+                      onClick={() =>
+                        setSelectedMemoryIds(
+                          new Set(legacyWalletMemories.map((m) => m.id))
+                        )
+                      }
+                      className="inline-flex min-h-[32px] items-center gap-1 border border-amber-400/35 px-2.5 text-amber-200 hover:border-amber-300 disabled:opacity-40"
+                    >
+                      <span>
+                        Select Legacy Wallet/Jadibuti ({legacyWalletMemories.length})
+                      </span>
+                    </button>
+
+                    {selectedMemoryIds.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMemoryIds(new Set())}
+                        className="px-1.5 text-[#A8998C] hover:text-[#F6F1E7]"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      value={bulkTitle}
+                      onChange={(e) => setBulkTitle(e.target.value)}
+                      placeholder="Bulk Title..."
+                      className="min-h-[34px] border border-[#D9B668]/20 bg-[#140C0E] px-2 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={bulkFeeling}
+                      onChange={(e) => setBulkFeeling(e.target.value)}
+                      placeholder="Bulk Feeling..."
+                      className="min-h-[34px] border border-[#D9B668]/20 bg-[#140C0E] px-2 text-xs text-[#E6CB8E] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={bulkLocation}
+                      onChange={(e) => setBulkLocation(e.target.value)}
+                      placeholder="Bulk Location..."
+                      className="min-h-[34px] border border-[#D9B668]/20 bg-[#140C0E] px-2 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={
+                        bulkUpdating ||
+                        selectedMemoryIds.size === 0 ||
+                        (!bulkTitle.trim() &&
+                          !bulkFeeling.trim() &&
+                          !bulkLocation.trim())
+                      }
+                      onClick={async () => {
+                        const targets = memories.filter((m) =>
+                          selectedMemoryIds.has(m.id)
+                        );
+                        if (targets.length === 0) return;
+                        setBulkUpdating(true);
+                        setFeedback(null);
+                        try {
+                          let count = 0;
+                          for (const mem of targets) {
+                            await onQuickUpdateMemory(mem, {
+                              ...(bulkTitle.trim() ? { title: bulkTitle.trim() } : {}),
+                              ...(bulkFeeling.trim()
+                                ? { feeling: bulkFeeling.trim() }
+                                : {}),
+                              ...(bulkLocation.trim()
+                                ? { location: bulkLocation.trim() }
+                                : {}),
+                            });
+                            count += 1;
+                          }
+                          setFeedback({
+                            type: 'success',
+                            text: `Updated Title/Feeling/Location across ${count} selected memor${
+                              count === 1 ? 'y' : 'ies'
+                            }.`,
+                          });
+                        } catch (err) {
+                          setFeedback({
+                            type: 'error',
+                            text:
+                              err instanceof Error
+                                ? err.message
+                                : 'Bulk update failed.',
+                          });
+                        } finally {
+                          setBulkUpdating(false);
+                        }
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 bg-[#D9B668] px-3 text-[11px] font-semibold text-[#0B090A] hover:bg-[#E6CB8E] disabled:opacity-40"
+                    >
+                      {bulkUpdating ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span>Update Location &amp; Title</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={
+                        bulkUpdating ||
+                        (selectedMemoryIds.size === 0 &&
+                          legacyWalletMemories.length === 0)
+                      }
+                      onClick={async () => {
+                        const targets =
+                          selectedMemoryIds.size > 0
+                            ? memories.filter((m) => selectedMemoryIds.has(m.id))
+                            : legacyWalletMemories;
+                        if (targets.length === 0) return;
+                        setBulkUpdating(true);
+                        setFeedback(null);
+                        try {
+                          let cleanedCount = 0;
+                          for (const mem of targets) {
+                            const patch: { title?: string; location?: string } = {};
+                            if (isSuppressedAutoLabel(mem.title)) {
+                              patch.title = `Memory · ${mem.eventDate}`;
+                            }
+                            if (isSuppressedAutoLabel(mem.location)) {
+                              patch.location = '';
+                            }
+                            if (
+                              patch.title !== undefined ||
+                              patch.location !== undefined
+                            ) {
+                              await onQuickUpdateMemory(mem, patch);
+                              cleanedCount += 1;
+                            }
+                          }
+                          setFeedback({
+                            type: 'success',
+                            text: `Cleared old Wallet/Jadibuti captions from ${cleanedCount} memor${
+                              cleanedCount === 1 ? 'y' : 'ies'
+                            }.`,
+                          });
+                        } catch (err) {
+                          setFeedback({
+                            type: 'error',
+                            text:
+                              err instanceof Error
+                                ? err.message
+                                : 'Unable to clear legacy captions.',
+                          });
+                        } finally {
+                          setBulkUpdating(false);
+                        }
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 border border-amber-400/40 px-3 text-[11px] font-medium text-amber-200 hover:border-amber-300 disabled:opacity-40"
+                    >
+                      <span>Clear Old Wallet Caption</span>
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              <div className="mt-6 space-y-4">
+              <div className="mt-6 max-h-[820px] space-y-4 overflow-y-auto pr-1">
                 {filteredMemories.length > 0 ? (
-                  filteredMemories.map((mem) => (
-                    <div
-                      key={mem.id}
-                      className="border border-[#D9B668]/20 bg-[#0B090A] p-4 transition-colors hover:border-[#D9B668]/45"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#A8998C]">
-                            <Calendar className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
-                            <span className="tabular-nums">{mem.eventDate}</span>
-                            <span>·</span>
-                            <span>{mem.category}</span>
-                            <span>·</span>
-                            <span
-                              className={
-                                mem.status === 'published'
-                                  ? 'text-[#D9B668]'
-                                  : 'text-[#A8998C]'
+                  filteredMemories.map((mem) => {
+                    const isChecked = selectedMemoryIds.has(mem.id);
+                    return (
+                      <div
+                        key={mem.id}
+                        className={`border bg-[#0B090A] p-4 transition-colors ${
+                          isChecked
+                            ? 'border-[#D9B668]'
+                            : 'border-[#D9B668]/20 hover:border-[#D9B668]/45'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() =>
+                                setSelectedMemoryIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(mem.id)) next.delete(mem.id);
+                                  else next.add(mem.id);
+                                  return next;
+                                })
                               }
-                            >
-                              {mem.status === 'published' ? 'Published' : 'Draft'}
-                            </span>
-                          </div>
-                          <h3 className="font-display mt-1.5 text-xl text-[#F6F1E7]">
-                            {mem.title}
-                          </h3>
-                          <p className="mt-1 text-xs text-[#A8998C]">
-                            {mem.photos.length} photo(s) · {mem.videos.length} video(s)
-                          </p>
+                              aria-label={`Select ${mem.title}`}
+                              className="mt-1 h-4 w-4 shrink-0 accent-[#D9B668]"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-[#A8998C]">
+                                <Calendar className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                                <span className="tabular-nums">{mem.eventDate}</span>
+                                <span>·</span>
+                                <span>{mem.category}</span>
+                                <span>·</span>
+                                <span
+                                  className={
+                                    mem.status === 'published'
+                                      ? 'text-[#D9B668]'
+                                      : 'text-[#A8998C]'
+                                  }
+                                >
+                                  {mem.status === 'published' ? 'Published' : 'Draft'}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs text-[#A8998C]">
+                                {mem.photos.length} photo(s) · {mem.videos.length} video(s)
+                                {mem.chapterNumber
+                                  ? ` · Ch. ${String(mem.chapterNumber).padStart(2, '0')}`
+                                  : ''}
+                              </p>
+                            </div>
+                          </label>
+                        </div>
+
+                        <InlineMemoryQuickFields
+                          memory={mem}
+                          onQuickUpdate={onQuickUpdateMemory}
+                        />
+
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEdit(mem)}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 border border-[#D9B668]/30 px-3 text-xs text-[#DFD5C3] hover:border-[#D9B668]"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Full Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyMemoryId === mem.id}
+                            onClick={async () => {
+                              setBusyMemoryId(mem.id);
+                              try {
+                                await onTogglePublish(mem);
+                              } catch (err) {
+                                setFeedback({
+                                  type: 'error',
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Unable to update publication state.',
+                                });
+                              } finally {
+                                setBusyMemoryId(null);
+                              }
+                            }}
+                            className="inline-flex min-h-[36px] items-center border border-[#D9B668]/30 px-3 text-xs text-[#E6CB8E] hover:border-[#D9B668] disabled:opacity-50"
+                          >
+                            {busyMemoryId === mem.id
+                              ? 'Updating...'
+                              : mem.status === 'published'
+                              ? 'Unpublish'
+                              : 'Publish'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteMem(mem)}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 border border-red-500/30 px-3 text-xs text-red-300 hover:border-red-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Delete</span>
+                          </button>
                         </div>
                       </div>
-
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleStartEdit(mem)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 border border-[#D9B668]/30 px-3 text-xs text-[#DFD5C3] hover:border-[#D9B668]"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyMemoryId === mem.id}
-                          onClick={async () => {
-                            setBusyMemoryId(mem.id);
-                            try {
-                              await onTogglePublish(mem);
-                            } catch (err) {
-                              setFeedback({
-                                type: 'error',
-                                text:
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Unable to update publication state.',
-                              });
-                            } finally {
-                              setBusyMemoryId(null);
-                            }
-                          }}
-                          className="inline-flex min-h-[36px] items-center border border-[#D9B668]/30 px-3 text-xs text-[#E6CB8E] hover:border-[#D9B668] disabled:opacity-50"
-                        >
-                          {busyMemoryId === mem.id
-                            ? 'Updating...'
-                            : mem.status === 'published'
-                            ? 'Unpublish'
-                            : 'Publish'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteMem(mem)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 border border-red-500/30 px-3 text-xs text-red-300 hover:border-red-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <p className="border border-dashed border-[#D9B668]/20 p-6 text-center text-xs text-[#A8998C]">
                     No memories recorded yet. Use “Upload Photos” or “Upload Videos” above to add real moments.

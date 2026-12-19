@@ -77,10 +77,10 @@ export const SITE_PAGES: NavItemConfig[] = [
   {
     id: 'christmas-2027',
     roman: '09',
-    labelEn: 'Christmas & New Year 2027',
-    labelNe: 'क्रिसमस र नयाँ वर्ष २०२७',
-    subtitleEn: 'Final chapter and online celebration invitation',
-    subtitleNe: 'अन्तिम अध्याय र अनलाइन उत्सवको निमन्त्रणा',
+    labelEn: 'Our Journey 2027',
+    labelNe: 'हाम्रो यात्रा २०२७',
+    subtitleEn: 'Final chapter · Christmas & New Year 2027 invitation',
+    subtitleNe: 'अन्तिम अध्याय · क्रिसमस र नयाँ वर्ष २०२७ निमन्त्रणा',
   },
 ];
 

@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowRight, Calendar, MapPin } from 'lucide-react';
+import { ArrowRight, Calendar, Heart, MapPin } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArchivalMediaFrame } from '../components/CinemaMotion';
 import {
@@ -10,11 +10,14 @@ import {
   DirectVideoPoster,
   GalleryMediaEntry,
   HoverExpandHint,
+  getPublicMemoryDisplayMeta,
   normalizeMemoryAssets,
   sanitizePublicMediaText,
+  translateCategory,
 } from '../components/MediaGalleryPrimitives';
 import { STORY_INVENTORY } from '../data/chapters';
 import { COPY } from '../data/i18n';
+import { useViewerMemoryNotes } from '../services/viewerNotesStore';
 import { Language, MemoryRecord, PageId } from '../types/story';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -34,6 +37,7 @@ export function OurJourneyView({
 }: OurJourneyViewProps) {
   const t = COPY[language];
   const prefersReducedMotion = useReducedMotion();
+  const { publicNotes } = useViewerMemoryNotes();
   const [yearFilter, setYearFilter] = useState<'all' | '2025' | '2026' | '2027'>('all');
   const timelineWrapRef = useRef<HTMLDivElement | null>(null);
   const spineRef = useRef<HTMLDivElement | null>(null);
@@ -47,6 +51,7 @@ export function OurJourneyView({
         date: item.dateDisplay,
         title: language === 'ne' && item.eventTitleNe ? item.eventTitleNe : item.eventTitle,
         location: item.location,
+        feeling: '',
         description:
           language === 'ne' && item.importantDetailsNe
             ? item.importantDetailsNe
@@ -57,16 +62,22 @@ export function OurJourneyView({
       })),
       ...publishedMemories.map((mem) => {
         const normalized = normalizeMemoryAssets(mem);
+        const leadMeta = getPublicMemoryDisplayMeta(
+          mem,
+          language,
+          normalized.all[0]?.asset,
+          publicNotes
+        );
+        const cleanDesc = sanitizePublicMediaText(
+          language === 'ne' && mem.descriptionNe ? mem.descriptionNe : mem.description
+        );
         return {
           id: `mem-${mem.id}`,
           date: mem.eventDate,
-          title: sanitizePublicMediaText(
-            language === 'ne' && mem.titleNe ? mem.titleNe : mem.title
-          ),
-          location: mem.location,
-          description: sanitizePublicMediaText(
-            language === 'ne' && mem.descriptionNe ? mem.descriptionNe : mem.description
-          ),
+          title: leadMeta.title,
+          location: leadMeta.location,
+          feeling: leadMeta.feeling,
+          description: leadMeta.note || cleanDesc,
           category: mem.category,
           chapterNumber: mem.chapterNumber,
           mediaEntries: normalized.all,
@@ -80,7 +91,7 @@ export function OurJourneyView({
         : combined.filter((entry) => entry.date.includes(yearFilter));
 
     return filtered.sort((a, b) => a.date.localeCompare(b.date));
-  }, [language, publishedMemories, yearFilter]);
+  }, [language, publishedMemories, publicNotes, yearFilter]);
 
   useLayoutEffect(() => {
     if (prefersReducedMotion || !timelineWrapRef.current || timelineItems.length === 0) {
@@ -230,8 +241,19 @@ export function OurJourneyView({
                           </span>
                         </>
                       )}
+                      {item.feeling && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-[#E6CB8E]">
+                            <Heart className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
+                            {item.feeling}
+                          </span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
-                      <span className="text-[#A8998C]">{item.category}</span>
+                      <span className="text-[#A8998C]">
+                        {translateCategory(item.category, language)}
+                      </span>
                     </div>
 
                     <span className="tabular-nums text-[11px] tracking-[0.22em] text-[#D9B668]/70 uppercase">
@@ -244,14 +266,22 @@ export function OurJourneyView({
                     {item.title}
                   </h2>
 
-                  <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#DFD5C3] sm:text-base">
-                    {item.description}
-                  </p>
+                  {item.description && (
+                    <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#DFD5C3] sm:text-base">
+                      {item.description}
+                    </p>
+                  )}
 
                   {item.mediaEntries.length > 0 && (
                     <div className="mt-6 grid gap-4 sm:grid-cols-2">
                       {item.mediaEntries.map((entry, mIdx) => {
-                        const caption = sanitizePublicMediaText(entry.asset.caption);
+                        const entryMeta = getPublicMemoryDisplayMeta(
+                          entry.memory,
+                          language,
+                          entry.asset,
+                          publicNotes
+                        );
+                        const caption = entryMeta.caption;
                         return (
                           <ArchivalMediaFrame key={entry.asset.id} delay={mIdx * 0.05}>
                             <figure className="group overflow-hidden border border-[#D9B668]/20 bg-[#0B090A]">

@@ -9,6 +9,7 @@ interface HeaderProps {
   language: Language;
   onNavigate: (page: PageId) => void;
   onOpenDrawer: () => void;
+  onToggleLanguage: (lang: Language) => void;
 }
 
 const PRIMARY_NAV_IDS: PageId[] = [
@@ -19,7 +20,13 @@ const PRIMARY_NAV_IDS: PageId[] = [
   'christmas-2027',
 ];
 
-export function Header({ activePage, language, onNavigate, onOpenDrawer }: HeaderProps) {
+export function Header({
+  activePage,
+  language,
+  onNavigate,
+  onOpenDrawer,
+  onToggleLanguage,
+}: HeaderProps) {
   const t = COPY[language];
   const prefersReducedMotion = useReducedMotion();
   const [scrolled, setScrolled] = useState(false);
@@ -42,7 +49,7 @@ export function Header({ activePage, language, onNavigate, onOpenDrawer }: Heade
     'our-letters': language === 'ne' ? 'पत्रहरू' : 'Letters',
     'my-feelings': language === 'ne' ? 'भावना' : 'Feelings',
     'my-journey': language === 'ne' ? 'मेरो यात्रा' : 'My Journey',
-    'christmas-2027': language === 'ne' ? '२०२७ उत्सव' : '2027 Gala',
+    'christmas-2027': language === 'ne' ? 'हाम्रो यात्रा २०२७' : 'Our Journey 2027',
   };
 
   return (
@@ -53,7 +60,7 @@ export function Header({ activePage, language, onNavigate, onOpenDrawer }: Heade
           : 'border-[#D9B668]/12 bg-[#0B090A]/80 backdrop-blur-md'
       }`}
     >
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-5 sm:px-8">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:gap-6 sm:px-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <button
           type="button"
@@ -98,15 +105,48 @@ export function Header({ activePage, language, onNavigate, onOpenDrawer }: Heade
           })}
         </nav>
 
-        {/* Zone 3: 1 Primary Action (Opens complete 9-section & 23-chapter index + mobile nav) */}
-        <div className="flex shrink-0 items-center">
+        {/* Zone 3: Bilingual switcher + Chapters index button */}
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <div
+            role="group"
+            aria-label={t.languageLabel}
+            className="inline-flex shrink-0 items-center border border-[#D9B668]/35 bg-[#0B090A]/85 p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => onToggleLanguage('ne')}
+              aria-pressed={language === 'ne'}
+              className={`font-nepali min-h-[32px] whitespace-nowrap px-2 text-[11px] font-medium transition-colors sm:px-2.5 ${
+                language === 'ne'
+                  ? 'bg-[#D9B668] text-[#0B090A]'
+                  : 'text-[#DFD5C3] hover:text-[#F6F1E7]'
+              }`}
+            >
+              <span className="sm:hidden">ने</span>
+              <span className="hidden sm:inline">नेपाली</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleLanguage('en')}
+              aria-pressed={language === 'en'}
+              className={`min-h-[32px] whitespace-nowrap px-2 text-[11px] font-medium transition-colors sm:px-2.5 ${
+                language === 'en'
+                  ? 'bg-[#D9B668] text-[#0B090A]'
+                  : 'text-[#DFD5C3] hover:text-[#F6F1E7]'
+              }`}
+            >
+              <span className="sm:hidden">EN</span>
+              <span className="hidden sm:inline">English</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onOpenDrawer}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap border border-[#D9B668]/40 bg-[#3B0D18]/75 px-4 py-2 text-xs font-medium tracking-wide text-[#F6F1E7] transition-all duration-300 hover:border-[#D9B668] hover:bg-[#4E1422] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D9B668]"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap border border-[#D9B668]/40 bg-[#3B0D18]/75 px-3 py-2 text-xs font-medium tracking-wide text-[#F6F1E7] transition-all duration-300 hover:border-[#D9B668] hover:bg-[#4E1422] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D9B668] sm:px-4"
           >
             <Menu className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
-            <span>{t.openChapters}</span>
+            <span className="hidden sm:inline">{t.openChapters}</span>
           </button>
         </div>
       </div>

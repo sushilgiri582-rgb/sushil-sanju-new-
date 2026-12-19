@@ -337,8 +337,8 @@ export function ChronicleChaptersSection({
     },
     {
       id: 'needs-review',
-      labelEn: 'Needs Review',
-      labelNe: 'समीक्षा प्रतीक्षा',
+      labelEn: '0 Media',
+      labelNe: 'मिडिया बाँकी',
       count: counts.needsReview,
     },
     {

@@ -1,7 +1,28 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Camera, ChevronLeft, ChevronRight, Film, Maximize2, Play, X } from 'lucide-react';
-import { TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Language, MediaAsset, MemoryRecord } from '../types/story';
+import {
+  Camera,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Film,
+  Heart,
+  Loader2,
+  MapPin,
+  Maximize2,
+  MessageSquarePlus,
+  Play,
+  Send,
+  X,
+} from 'lucide-react';
+import { FormEvent, TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { extractFeelingFromTags } from '../services/memoryService';
+import {
+  findMatchingViewerNotesForAsset,
+  getCanonicalAssetKey,
+  submitViewerNoteAndSync,
+  useViewerMemoryNotes,
+} from '../services/viewerNotesStore';
+import { Language, MediaAsset, MemoryRecord, ViewerMemoryNote } from '../types/story';
 
 const VIDEO_EXT_REGEX = /\.(mov|mp4|m4v|webm|mkv|avi|3gp)(?:$|[?#])/i;
 const DRIVE_RAW_URL_REGEX = /https?:\/\/(?:drive|docs)\.google\.com\/[^\s]+/gi;
@@ -11,6 +32,176 @@ export interface GalleryMediaEntry {
   memory: MemoryRecord;
   mediaKind: 'photo' | 'video';
   driveFileId: string | null;
+}
+
+/**
+ * Detects legacy auto-generated captions & default locations that must never
+ * appear automatically on public memory cards, highlights, or lightboxes.
+ */
+export function isSuppressedAutoLabel(text?: string): boolean {
+  if (!text) return false;
+  const normalized = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  return (
+    normalized === 'lost wallet in kathmandu found via tiktok' ||
+    normalized.startsWith('lost wallet in kathmandu found via tiktok') ||
+    normalized === 'kathmandu & jadibuti'
+  );
+}
+
+export function getMemoryFeeling(memory: MemoryRecord): string {
+  return extractFeelingFromTags(memory.tags || []);
+}
+
+export function getVisibleMemoryTags(memory: MemoryRecord): string[] {
+  return (memory.tags || []).filter((tag) => {
+    const low = tag.trim().toLowerCase();
+    return (
+      Boolean(low) &&
+      low !== 'google-drive' &&
+      !low.startsWith('drive:') &&
+      !low.startsWith('feeling:')
+    );
+  });
+}
+
+const CATEGORY_NE_MAP: Record<string, string> = {
+  'First Meeting': 'पहिलो भेट',
+  'Romantic Moments': 'रोमान्टिक पलहरू',
+  'Travel and Adventures': 'यात्रा र घुमघाम',
+  Birthdays: 'जन्मदिनहरू',
+  Festivals: 'चाडपर्वहरू',
+  'Special Gifts': 'विशेष उपहारहरू',
+  Letters: 'पत्र र सन्देशहरू',
+  'Family Memories': 'पारिवारिक सम्झना',
+  "Valentine's Day": 'भ्यालेन्टाइन सप्ताह',
+  'Airport and Long Distance': 'विमानस्थल र दूरी',
+  'Important Conversations': 'महत्वपूर्ण संवादहरू',
+  'New Year Memories': 'नयाँ वर्षका सम्झना',
+  'Other Memories': 'अन्य सम्झनाहरू',
+};
+
+export function translateCategory(category: string, language: Language): string {
+  if (language !== 'ne') return category;
+  return CATEGORY_NE_MAP[category] || category;
+}
+
+export interface ArchiveMediaStats {
+  memoryCount: number;
+  photoCount: number;
+  videoCount: number;
+  totalMediaCount: number;
+  populatedChapterCount: number;
+  storageMediaCount: number;
+}
+
+export function getArchiveMediaStats(memories: MemoryRecord[]): ArchiveMediaStats {
+  const seenKeys = new Set<string>();
+  const populatedChapters = new Set<number>();
+  let photoCount = 0;
+  let videoCount = 0;
+  let storageMediaCount = 0;
+
+  for (const mem of memories) {
+    const normalized = normalizeMemoryAssets(mem);
+    let hasMediaForMemory = false;
+
+    for (const entry of normalized.all) {
+      const key =
+        entry.driveFileId ||
+        entry.asset.id ||
+        entry.asset.displayUrl ||
+        `${mem.id}-${entry.asset.fileName}`;
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      hasMediaForMemory = true;
+
+      if (entry.mediaKind === 'video') videoCount += 1;
+      else photoCount += 1;
+
+      if (entry.asset.displayStoragePath || entry.asset.originalStoragePath) {
+        storageMediaCount += 1;
+      }
+    }
+
+    if (
+      hasMediaForMemory &&
+      typeof mem.chapterNumber === 'number' &&
+      mem.chapterNumber >= 1 &&
+      mem.chapterNumber <= 23
+    ) {
+      populatedChapters.add(mem.chapterNumber);
+    }
+  }
+
+  return {
+    memoryCount: memories.length,
+    photoCount,
+    videoCount,
+    totalMediaCount: photoCount + videoCount,
+    populatedChapterCount: populatedChapters.size,
+    storageMediaCount,
+  };
+}
+
+export interface PublicMemoryDisplayMeta {
+  title: string;
+  location: string;
+  feeling: string;
+  note: string;
+  caption: string;
+  matchingNotes: ViewerMemoryNote[];
+}
+
+export function getPublicMemoryDisplayMeta(
+  memory: MemoryRecord,
+  language: Language,
+  asset?: MediaAsset,
+  viewerNotes: ViewerMemoryNote[] = []
+): PublicMemoryDisplayMeta {
+  const matchingNotes = findMatchingViewerNotesForAsset(viewerNotes, memory, asset);
+
+  const rawCaption = sanitizePublicMediaText(asset?.caption);
+  const safeCaption = isSuppressedAutoLabel(rawCaption) ? '' : rawCaption;
+
+  const localizedTitle =
+    language === 'ne' && memory.titleNe ? memory.titleNe : memory.title;
+  const cleanTitle = sanitizePublicMediaText(localizedTitle);
+  const hasCustomTitle = Boolean(cleanTitle) && !isSuppressedAutoLabel(cleanTitle);
+
+  const neutralFallback = memory.eventDate
+    ? language === 'ne'
+      ? `सम्झना · ${memory.eventDate}`
+      : `Memory · ${memory.eventDate}`
+    : language === 'ne'
+    ? 'साझा सम्झना'
+    : 'Shared Memory';
+
+  const resolvedTitle = hasCustomTitle
+    ? cleanTitle
+    : safeCaption || neutralFallback;
+
+  const cleanMemoryLocation = sanitizePublicMediaText(memory.location);
+  const customLocation =
+    cleanMemoryLocation && !isSuppressedAutoLabel(cleanMemoryLocation)
+      ? cleanMemoryLocation
+      : '';
+  const noteLocation = matchingNotes.find((n) => Boolean(n.location?.trim()))?.location?.trim() || '';
+  const resolvedLocation = customLocation || noteLocation;
+
+  const customFeeling = getMemoryFeeling(memory);
+  const noteFeeling = matchingNotes.find((n) => Boolean(n.feeling?.trim()))?.feeling?.trim() || '';
+  const resolvedFeeling = customFeeling || noteFeeling;
+
+  const noteText = matchingNotes.find((n) => Boolean(n.note?.trim()))?.note?.trim() || '';
+
+  return {
+    title: resolvedTitle,
+    location: resolvedLocation,
+    feeling: resolvedFeeling,
+    note: noteText,
+    caption: safeCaption,
+    matchingNotes,
+  };
 }
 
 /**
@@ -211,6 +402,7 @@ export function DirectPhotoImage({
   }, [asset.id, asset.displayUrl]);
 
   const activeUrl = candidateUrls[urlIndex];
+  const safeAlt = isSuppressedAutoLabel(alt) ? 'Shared memory photograph' : sanitizePublicMediaText(alt);
 
   if (!activeUrl) {
     return (
@@ -221,7 +413,7 @@ export function DirectPhotoImage({
         />
         {!compact && (
           <span className="mt-2 line-clamp-2 max-w-[14rem] text-[11px] text-[#A8998C]">
-            {sanitizePublicMediaText(alt) || 'Photograph'}
+            {safeAlt || 'Photograph'}
           </span>
         )}
       </div>
@@ -231,7 +423,7 @@ export function DirectPhotoImage({
   return (
     <img
       src={activeUrl}
-      alt={sanitizePublicMediaText(alt) || 'Shared memory photograph'}
+      alt={safeAlt || 'Shared memory photograph'}
       loading={loading}
       referrerPolicy="no-referrer"
       onError={() => {
@@ -270,13 +462,14 @@ export function DirectVideoPoster({
   const activePoster = posterUrls[posterIdx];
   const extMatch = asset.fileName?.match(/\.([a-z0-9]{2,4})$/i);
   const extLabel = extMatch?.[1]?.toUpperCase() || 'VIDEO';
+  const safeAlt = isSuppressedAutoLabel(title) ? 'Video preview' : sanitizePublicMediaText(title);
 
   return (
     <div className={className}>
       {activePoster ? (
         <img
           src={activePoster}
-          alt={sanitizePublicMediaText(title) || 'Video preview'}
+          alt={safeAlt || 'Video preview'}
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setPosterIdx((i) => i + 1)}
@@ -333,6 +526,14 @@ interface DirectMediaLightboxProps {
 }
 
 const LIGHTBOX_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const QUICK_FEELING_OPTIONS = [
+  'Warm & Happy',
+  'Grateful',
+  'Missing You',
+  'Peaceful',
+  'Bittersweet',
+  'Unforgettable',
+];
 
 export function DirectMediaLightbox({
   items,
@@ -342,14 +543,50 @@ export function DirectMediaLightbox({
 }: DirectMediaLightboxProps) {
   const prefersReducedMotion = useReducedMotion();
   const touchStartX = useRef<number | null>(null);
+  const { publicNotes } = useViewerMemoryNotes();
+
+  const [noteDrawerOpen, setNoteDrawerOpen] = useState(false);
+  const [placeInput, setPlaceInput] = useState('');
+  const [feelingInput, setFeelingInput] = useState('');
+  const [noteInput, setNoteInput] = useState('');
+  const [authorLabel, setAuthorLabel] = useState<'Sanju' | 'Sushil' | 'Visitor'>('Sanju');
+  const [showLiveOnCard, setShowLiveOnCard] = useState(true);
+  const [submittingNote, setSubmittingNote] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const activeItem =
     activeIndex !== null && items[activeIndex] ? items[activeIndex] : null;
 
   useEffect(() => {
+    setSubmitSuccess(null);
+    setSubmitError(null);
+    setPlaceInput('');
+    setFeelingInput('');
+    setNoteInput('');
+  }, [activeItem?.memory.id, activeItem?.asset.id]);
+
+  useEffect(() => {
+    if (activeIndex === null) {
+      setNoteDrawerOpen(false);
+    }
+  }, [activeIndex]);
+
+  useEffect(() => {
     if (activeIndex === null || items.length === 0) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') onChangeIndex(null);
+      if (e.key === 'Escape') {
+        onChangeIndex(null);
+        return;
+      }
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
       if (e.key === 'ArrowRight') {
         onChangeIndex((activeIndex + 1) % items.length);
       }
@@ -366,7 +603,12 @@ export function DirectMediaLightbox({
   };
 
   const handleTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
-    if (touchStartX.current === null || activeIndex === null || items.length <= 1) {
+    if (
+      noteDrawerOpen ||
+      touchStartX.current === null ||
+      activeIndex === null ||
+      items.length <= 1
+    ) {
       return;
     }
     const endX = e.changedTouches[0]?.clientX;
@@ -385,62 +627,150 @@ export function DirectMediaLightbox({
     ? getVideoPlayerSource(activeItem.asset, activeItem.driveFileId)
     : null;
 
-  const captionText = activeItem
-    ? sanitizePublicMediaText(activeItem.asset.caption)
-    : '';
-  const titleText = activeItem
-    ? sanitizePublicMediaText(
-        language === 'ne' && activeItem.memory.titleNe
-          ? activeItem.memory.titleNe
-          : activeItem.memory.title
-      )
-    : '';
+  const displayMeta = useMemo(() => {
+    if (!activeItem) return null;
+    return getPublicMemoryDisplayMeta(
+      activeItem.memory,
+      language,
+      activeItem.asset,
+      publicNotes
+    );
+  }, [activeItem, language, publicNotes]);
+
+  const handleSubmitViewerNote = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeItem || submittingNote) return;
+
+    const cleanLocation = placeInput.trim();
+    const cleanFeeling = feelingInput.trim();
+    const cleanNote = noteInput.trim();
+
+    if (!cleanLocation && !cleanFeeling && !cleanNote) {
+      setSubmitError(
+        language === 'ne'
+          ? 'कृपया स्थान, अनुभूति वा छोटो नोट मध्ये कम्तीमा एक लेख्नुहोस्।'
+          : 'Please enter a place, feeling, or short note before submitting.'
+      );
+      return;
+    }
+
+    setSubmittingNote(true);
+    setSubmitError(null);
+    setSubmitSuccess(null);
+
+    try {
+      const assetKey = getCanonicalAssetKey(activeItem.asset, activeItem.memory);
+      await submitViewerNoteAndSync({
+        memoryId: activeItem.memory.id,
+        assetKey,
+        driveFileId: activeItem.driveFileId || undefined,
+        authorName: authorLabel,
+        location: cleanLocation,
+        feeling: cleanFeeling,
+        note: cleanNote,
+        showLocally: showLiveOnCard,
+      });
+
+      setPlaceInput('');
+      setFeelingInput('');
+      setNoteInput('');
+      setSubmitSuccess(
+        showLiveOnCard
+          ? language === 'ne'
+            ? 'Firestore मा सुरक्षित भयो र तपाईंको कार्डमा तुरुन्तै देखाइयो।'
+            : 'Saved to Cloud Firestore and shown live on this memory.'
+          : language === 'ne'
+          ? 'Firestore मा सुरक्षित भयो — स्वीकृतिको लागि /admin मा पठाइयो।'
+          : 'Saved to Cloud Firestore and queued for one-click approval in /admin.'
+      );
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : language === 'ne'
+          ? 'नोट सुरक्षित गर्न सकिएन। कृपया फेरि प्रयास गर्नुहोस्।'
+          : 'Unable to save note to Cloud Firestore right now.'
+      );
+    } finally {
+      setSubmittingNote(false);
+    }
+  };
 
   return (
     <AnimatePresence>
-      {activeItem && activeIndex !== null && (
+      {activeItem && activeIndex !== null && displayMeta && (
         <motion.div
           role="dialog"
           aria-modal="true"
-          aria-label={titleText || 'Media viewer'}
+          aria-label={displayMeta.title || 'Media viewer'}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.24 }}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="fixed inset-0 z-50 flex flex-col justify-between bg-[#070506]/96 p-4 backdrop-blur-xl sm:p-8"
+          className="fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto bg-[#070506]/96 p-4 backdrop-blur-xl sm:p-6"
         >
           {/* Top Bar */}
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 text-xs text-[#DFD5C3]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 text-xs text-[#DFD5C3]">
               <span className="tabular-nums text-[#D9B668]">
                 {activeIndex + 1} / {items.length}
               </span>
-              {titleText && (
+              {displayMeta.title && (
                 <>
                   <span className="mx-2 text-[#D9B668]/45" aria-hidden="true">
                     ·
                   </span>
-                  <span className="font-display truncate text-sm text-[#F6F1E7]">
-                    {titleText}
+                  <span className="font-display truncate text-sm text-[#F6F1E7] sm:text-base">
+                    {displayMeta.title}
+                  </span>
+                </>
+              )}
+              {displayMeta.feeling && (
+                <>
+                  <span className="mx-2 text-[#D9B668]/45" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#E6CB8E]">
+                    <Heart className="h-3 w-3 text-[#D9B668]" aria-hidden="true" />
+                    <span>{displayMeta.feeling}</span>
                   </span>
                 </>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => onChangeIndex(null)}
-              aria-label={language === 'ne' ? 'बन्द गर्नुहोस्' : 'Close viewer'}
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border border-[#D9B668]/35 bg-[#0B090A]/80 text-[#F6F1E7] transition-colors hover:border-[#D9B668] hover:text-[#D9B668]"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setNoteDrawerOpen((open) => !open)}
+                className={`inline-flex min-h-[40px] items-center gap-2 border px-3.5 text-xs font-medium transition-colors ${
+                  noteDrawerOpen
+                    ? 'border-[#D9B668] bg-[#D9B668] text-[#0B090A]'
+                    : 'border-[#D9B668]/45 bg-[#240911]/85 text-[#E6CB8E] hover:border-[#D9B668] hover:text-[#F6F1E7]'
+                }`}
+              >
+                <MessageSquarePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {language === 'ne'
+                    ? 'यो ठाउँ र नोट थप्नुहोस्'
+                    : 'Remember This Place & Note'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onChangeIndex(null)}
+                aria-label={language === 'ne' ? 'बन्द गर्नुहोस्' : 'Close viewer'}
+                className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center border border-[#D9B668]/35 bg-[#0B090A]/80 text-[#F6F1E7] transition-colors hover:border-[#D9B668] hover:text-[#D9B668]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
 
           {/* Center Media Viewport */}
-          <div className="relative flex flex-1 items-center justify-center overflow-hidden py-4">
+          <div className="relative my-2 flex flex-1 items-center justify-center overflow-hidden py-2">
             {items.length > 1 && (
               <button
                 type="button"
@@ -465,22 +795,26 @@ export function DirectMediaLightbox({
                   prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }
                 }
                 transition={{ duration: 0.25, ease: LIGHTBOX_EASE }}
-                className="flex h-full max-h-[76vh] w-full items-center justify-center px-12 sm:px-16"
+                className={`flex w-full items-center justify-center px-12 sm:px-16 ${
+                  noteDrawerOpen ? 'max-h-[48vh]' : 'max-h-[70vh]'
+                }`}
               >
                 {activeItem.mediaKind === 'photo' ? (
                   <DirectPhotoImage
                     asset={activeItem.asset}
                     memory={activeItem.memory}
-                    alt={captionText || titleText || 'Memory photograph'}
+                    alt={displayMeta.caption || displayMeta.title || 'Memory photograph'}
                     loading="eager"
-                    className="max-h-[74vh] max-w-full object-contain shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
+                    className={`max-w-full object-contain shadow-[0_24px_70px_rgba(0,0,0,0.85)] ${
+                      noteDrawerOpen ? 'max-h-[46vh]' : 'max-h-[68vh]'
+                    }`}
                     fallbackClassName="flex aspect-[4/3] w-full max-w-xl flex-col items-center justify-center border border-[#D9B668]/25 bg-[#140C0E] p-8 text-center"
                   />
                 ) : videoSource?.kind === 'iframe' ? (
                   <div className="aspect-video w-full max-w-4xl overflow-hidden border border-[#D9B668]/30 bg-black shadow-[0_24px_70px_rgba(0,0,0,0.85)]">
                     <iframe
                       src={videoSource.src}
-                      title={titleText || activeItem.asset.fileName || 'Video player'}
+                      title={displayMeta.title || activeItem.asset.fileName || 'Video player'}
                       allow="autoplay; fullscreen; encrypted-media"
                       allowFullScreen
                       className="h-full w-full border-0"
@@ -492,7 +826,7 @@ export function DirectMediaLightbox({
                     controls
                     autoPlay
                     playsInline
-                    className="max-h-[74vh] max-w-full bg-black shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
+                    className="max-h-[66vh] max-w-full bg-black shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
                   />
                 ) : (
                   <div className="flex aspect-video w-full max-w-xl flex-col items-center justify-center border border-[#D9B668]/25 bg-[#140C0E] p-8 text-center">
@@ -519,23 +853,231 @@ export function DirectMediaLightbox({
             )}
           </div>
 
-          {/* Footer Caption */}
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="tabular-nums text-xs text-[#A8998C]">
-              {activeItem.memory.eventDate}
-              {activeItem.memory.location ? ` · ${activeItem.memory.location}` : ''}
-              {activeItem.memory.chapterNumber
-                ? ` · ${
-                    language === 'ne'
-                      ? `अध्याय ${String(activeItem.memory.chapterNumber).padStart(2, '0')}`
-                      : `Chapter ${String(activeItem.memory.chapterNumber).padStart(2, '0')}`
-                  }`
-                : ''}
-            </p>
-            {captionText && (
-              <p className="font-display mt-1 text-base italic text-[#F6F1E7]">
-                {captionText}
+          {/* Footer Metadata + Saved Viewer Notes + Compact "Remember This Place & Note" Form */}
+          <div className="mx-auto w-full max-w-3xl space-y-3">
+            <div className="text-center">
+              <p className="tabular-nums flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#A8998C]">
+                <span>{activeItem.memory.eventDate}</span>
+                {displayMeta.location && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-[#DFD5C3]">
+                      <MapPin className="h-3 w-3 text-[#D9B668]" aria-hidden="true" />
+                      {displayMeta.location}
+                    </span>
+                  </>
+                )}
+                {displayMeta.feeling && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[#E6CB8E]">{displayMeta.feeling}</span>
+                  </>
+                )}
+                {activeItem.memory.chapterNumber && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {language === 'ne'
+                        ? `अध्याय ${String(activeItem.memory.chapterNumber).padStart(2, '0')}`
+                        : `Chapter ${String(activeItem.memory.chapterNumber).padStart(2, '0')}`}
+                    </span>
+                  </>
+                )}
               </p>
+
+              {displayMeta.caption && displayMeta.caption !== displayMeta.title && (
+                <p className="font-display mt-1 text-sm italic text-[#DFD5C3]">
+                  {displayMeta.caption}
+                </p>
+              )}
+
+              {displayMeta.matchingNotes.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap justify-center gap-2">
+                  {displayMeta.matchingNotes.slice(0, 3).map((vn) => (
+                    <div
+                      key={vn.id}
+                      className="max-w-md border border-[#D9B668]/30 bg-[#140C0E]/90 px-3 py-1.5 text-left text-xs text-[#DFD5C3]"
+                    >
+                      <p className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#D9B668]">
+                        {vn.authorName && <span className="font-semibold">{vn.authorName}</span>}
+                        {vn.location && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
+                            {vn.location}
+                          </span>
+                        )}
+                        {vn.feeling && <span>· {vn.feeling}</span>}
+                        {vn.status === 'pending' && (
+                          <span className="text-amber-300/85">
+                            · {language === 'ne' ? 'समीक्षा प्रतीक्षा' : 'Pending approval'}
+                          </span>
+                        )}
+                      </p>
+                      {vn.note && <p className="mt-0.5 text-xs text-[#F6F1E7]">{vn.note}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {noteDrawerOpen && (
+              <form
+                onSubmit={handleSubmitViewerNote}
+                className="border border-[#D9B668]/35 bg-[#120A0D]/95 p-4 shadow-[0_18px_45px_rgba(0,0,0,0.75)]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9B668]/15 pb-2.5">
+                  <div>
+                    <p className="text-[11px] font-medium tracking-[0.18em] text-[#D9B668] uppercase">
+                      {language === 'ne'
+                        ? 'यो ठाउँ र सम्झना नोट लेख्नुहोस्'
+                        : 'Remember This Place & Note'}
+                    </p>
+                    <p className="text-[11px] text-[#A8998C]">
+                      {language === 'ne'
+                        ? 'यो तस्बिर वा भिडियो कहाँ खिचिएको थियो र कस्तो अनुभव भयो सिधै सुरक्षित गर्नुहोस्।'
+                        : 'Record where this moment happened and how it felt directly into the archive.'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1 text-[11px]">
+                    {(['Sanju', 'Sushil', 'Visitor'] as const).map((roleName) => (
+                      <button
+                        key={roleName}
+                        type="button"
+                        onClick={() => setAuthorLabel(roleName)}
+                        className={`min-h-[28px] border px-2.5 transition-colors ${
+                          authorLabel === roleName
+                            ? 'border-[#D9B668] bg-[#D9B668] font-medium text-[#0B090A]'
+                            : 'border-[#D9B668]/25 text-[#DFD5C3] hover:border-[#D9B668]/60'
+                        }`}
+                      >
+                        {roleName === 'Visitor' && language === 'ne' ? 'आगन्तुक' : roleName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] text-[#DFD5C3]">
+                      {language === 'ne' ? 'स्थान / ठाउँ' : 'Place / Location'}
+                    </label>
+                    <input
+                      type="text"
+                      value={placeInput}
+                      onChange={(e) => setPlaceInput(e.target.value)}
+                      maxLength={140}
+                      placeholder={
+                        language === 'ne'
+                          ? 'उदा. ठिमी, सूर्यविनायक, नगरकोट...'
+                          : 'e.g., Thimi, Suryabinayak, Nagarkot...'
+                      }
+                      className="mt-1 min-h-[38px] w-full border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[#DFD5C3]">
+                      {language === 'ne' ? 'अनुभूति / मुड' : 'Feeling / Mood'}
+                    </label>
+                    <input
+                      type="text"
+                      value={feelingInput}
+                      onChange={(e) => setFeelingInput(e.target.value)}
+                      maxLength={80}
+                      placeholder={
+                        language === 'ne'
+                          ? 'उदा. न्यानो, खुसी, भावुक...'
+                          : 'e.g., Warm & Happy, Grateful...'
+                      }
+                      className="mt-1 min-h-[38px] w-full border border-[#D9B668]/25 bg-[#0B090A] px-3 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {QUICK_FEELING_OPTIONS.map((mood) => (
+                    <button
+                      key={mood}
+                      type="button"
+                      onClick={() => setFeelingInput(mood)}
+                      className={`border px-2 py-0.5 text-[10px] transition-colors ${
+                        feelingInput === mood
+                          ? 'border-[#D9B668] bg-[#D9B668]/20 text-[#E6CB8E]'
+                          : 'border-[#D9B668]/20 bg-[#0B090A] text-[#A8998C] hover:border-[#D9B668]/50 hover:text-[#DFD5C3]'
+                      }`}
+                    >
+                      {mood}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-2.5">
+                  <label className="block text-[11px] text-[#DFD5C3]">
+                    {language === 'ne' ? 'छोटो सम्झना नोट' : 'Short Note'}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={noteInput}
+                    onChange={(e) => setNoteInput(e.target.value)}
+                    maxLength={800}
+                    placeholder={
+                      language === 'ne'
+                        ? 'त्यो पलमा के भइरहेको थियो वा मनमा कस्तो लाग्यो लेख्नुहोस्...'
+                        : 'What made this moment special or what were you feeling?'
+                    }
+                    className="mt-1 w-full border border-[#D9B668]/25 bg-[#0B090A] p-2.5 text-xs text-[#F6F1E7] placeholder:text-[#A8998C] focus:border-[#D9B668] focus:outline-none"
+                  />
+                </div>
+
+                {submitError && (
+                  <p className="mt-2 text-xs text-red-300">{submitError}</p>
+                )}
+
+                {submitSuccess && (
+                  <p className="mt-2 flex items-center gap-1.5 text-xs text-[#E6CB8E]">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#D9B668]" />
+                    <span>{submitSuccess}</span>
+                  </p>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] text-[#DFD5C3]">
+                    <input
+                      type="checkbox"
+                      checked={showLiveOnCard}
+                      onChange={(e) => setShowLiveOnCard(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#D9B668]"
+                    />
+                    <span>
+                      {language === 'ne'
+                        ? 'कार्ड र लाइटबक्समा तुरुन्तै देखाउनुहोस्'
+                        : 'Show live on card & lightbox right away'}
+                    </span>
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={submittingNote}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 bg-[#D9B668] px-4 text-xs font-semibold text-[#0B090A] transition-colors hover:bg-[#E6CB8E] disabled:opacity-55"
+                  >
+                    {submittingNote ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {submittingNote
+                        ? language === 'ne'
+                          ? 'पठाउँदै...'
+                          : 'Submitting...'
+                        : language === 'ne'
+                        ? 'नोट पठाउनुहोस्'
+                        : 'Submit Note'}
+                    </span>
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         </motion.div>

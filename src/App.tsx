@@ -5,7 +5,7 @@
 
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChapterDrawer } from './components/ChapterDrawer';
 import { CinematicPreloader } from './components/CinematicPreloader';
 import { FlowerPetalRain } from './components/FlowerPetalRain';
@@ -48,11 +48,17 @@ import {
   fetchPublishedMemories,
   getDriveAccessToken,
   isAuthorizedOwner,
+  quickUpdateMemoryFields,
   saveMemoryToFirestore,
   signInOwnerWithGoogle,
   signOutOwner,
   toggleMemoryPublishStatus,
 } from './services/memoryService';
+import {
+  clearOwnerViewerNotesMode,
+  refreshOwnerViewerNotes,
+  refreshPublicViewerNotes,
+} from './services/viewerNotesStore';
 import { HopeNote, Language, MemoryRecord, PageId } from './types/story';
 
 const PAGE_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -90,9 +96,8 @@ export default function App() {
   const [activeChapterNumber, setActiveChapterNumber] = useState<number>(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Flower Petal Rain celebration state
+  // Flower Petal Rain celebration burst counter
   const [celebrationKey, setCelebrationKey] = useState(0);
-  const homeWelcomeTriggeredRef = useRef(false);
   const triggerCelebration = useCallback(() => {
     setCelebrationKey((k) => k + 1);
   }, []);
@@ -115,23 +120,6 @@ export default function App() {
       window.removeEventListener('hashchange', syncRoute);
     };
   }, []);
-
-  // Trigger Flower Petal Rain gently on the public welcome screen after preloader settles
-  useEffect(() => {
-    if (
-      !isAdminRoute &&
-      !isDeveloperRoute &&
-      preloaderDone &&
-      activePage === 'home' &&
-      !homeWelcomeTriggeredRef.current
-    ) {
-      homeWelcomeTriggeredRef.current = true;
-      const timer = window.setTimeout(() => {
-        setCelebrationKey((k) => k + 1);
-      }, 450);
-      return () => window.clearTimeout(timer);
-    }
-  }, [isAdminRoute, isDeveloperRoute, preloaderDone, activePage]);
 
   // Smooth scrolling via Lenis + GSAP ScrollTrigger sync
   useLenisScroll(
@@ -166,6 +154,7 @@ export default function App() {
           await ensureOwnerProfile(user);
           const allOwner = await fetchOwnerMemories(user.uid);
           setOwnerMemories(allOwner);
+          void refreshOwnerViewerNotes();
         } catch (err) {
           setAuthError(
             err instanceof Error
@@ -175,6 +164,7 @@ export default function App() {
         }
       } else {
         clearDriveAccessToken();
+        clearOwnerViewerNotesMode();
         setOwnerUser(null);
         setOwnerMemories([]);
         if (user) {
@@ -200,6 +190,7 @@ export default function App() {
           fetchHopes(),
           fetchDeveloperProfile().catch(() => null),
         ]);
+        void refreshPublicViewerNotes();
         if (!mounted) return;
         setPublicMemories(published);
         setCustomCategories(cats);
@@ -270,6 +261,7 @@ export default function App() {
       setOwnerUser(user);
       const allOwner = await fetchOwnerMemories(user.uid);
       setOwnerMemories(allOwner);
+      void refreshOwnerViewerNotes();
       if (getDriveAccessToken()) {
         setDriveSessionNonce((n) => n + 1);
       }
@@ -282,10 +274,12 @@ export default function App() {
 
   const handleOwnerSignOut = async () => {
     await signOutOwner();
+    clearOwnerViewerNotesMode();
     setOwnerUser(null);
     setOwnerMemories([]);
     const refreshedPublic = await fetchPublishedMemories();
     setPublicMemories(refreshedPublic);
+    void refreshPublicViewerNotes();
   };
 
   const handleAddCategory = async (cat: string) => {
@@ -363,6 +357,23 @@ export default function App() {
     }
   };
 
+  const handleQuickUpdateMemory = async (
+    mem: MemoryRecord,
+    patch: { title?: string; location?: string; feeling?: string }
+  ): Promise<MemoryRecord> => {
+    if (!ownerUser) return mem;
+    const updated = await quickUpdateMemoryFields(mem, patch);
+    setOwnerMemories((prev) =>
+      prev.map((m) => (m.id === updated.id ? updated : m))
+    );
+    if (updated.status === 'published') {
+      setPublicMemories((prev) =>
+        prev.map((m) => (m.id === updated.id ? updated : m))
+      );
+    }
+    return updated;
+  };
+
   const handleAddHope = async (author: 'Sushil' | 'Sanju', message: string) => {
     const saved = await createHopeNote(author, message);
     setHopes((prev) => [saved, ...prev]);
@@ -410,6 +421,7 @@ export default function App() {
         language={language}
         onNavigate={navigateTo}
         onOpenDrawer={() => setDrawerOpen(true)}
+        onToggleLanguage={setLanguage}
       />
 
       <ChapterDrawer
@@ -454,6 +466,7 @@ export default function App() {
             onSignOut={handleOwnerSignOut}
             onAddCategory={handleAddCategory}
             onSaveMemory={handleSaveMemory}
+            onQuickUpdateMemory={handleQuickUpdateMemory}
             onDeleteMemory={handleDeleteMemory}
             onTogglePublish={handleTogglePublish}
             onExitAdmin={() => navigateTo('home')}

@@ -70,7 +70,7 @@ export function ChapterDrawer({
   const filterTabs: Array<{ id: ChapterFilterId; en: string; ne: string }> = [
     { id: 'all', en: 'All 23', ne: 'सबै २३' },
     { id: 'has-media', en: 'Has Media', ne: 'मिडिया' },
-    { id: 'needs-review', en: 'Needs Review', ne: 'प्रतीक्षा' },
+    { id: 'needs-review', en: '0 Media', ne: 'मिडिया बाँकी' },
     { id: 'early-bond', en: 'Early Bond', ne: 'सुरुवात' },
     { id: 'distance', en: 'Distance', ne: 'दूरी' },
     { id: '2027', en: '2027', ne: '२०२७' },

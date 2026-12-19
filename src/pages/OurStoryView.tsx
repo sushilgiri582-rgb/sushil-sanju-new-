@@ -7,6 +7,7 @@ import {
   Camera,
   Feather,
   FileText,
+  Heart,
   Images,
   Loader2,
   MapPin,
@@ -29,12 +30,15 @@ import {
   DirectVideoPoster,
   GalleryMediaEntry,
   HoverExpandHint,
+  getPublicMemoryDisplayMeta,
+  isSuppressedAutoLabel,
   normalizeMemoryAssets,
   sanitizePublicMediaText,
 } from '../components/MediaGalleryPrimitives';
 import { BOOK_CHAPTERS, STORY_INVENTORY } from '../data/chapters';
 import { COPY } from '../data/i18n';
 import { smoothScrollToTop } from '../hooks/useLenisScroll';
+import { useViewerMemoryNotes } from '../services/viewerNotesStore';
 import { Language, MemoryRecord, PageId } from '../types/story';
 
 interface OurStoryViewProps {
@@ -58,6 +62,7 @@ export function OurStoryView({
 }: OurStoryViewProps) {
   const t = COPY[language];
   const prefersReducedMotion = useReducedMotion();
+  const { publicNotes } = useViewerMemoryNotes();
   const chapter =
     BOOK_CHAPTERS.find((c) => c.number === activeChapterNumber) ?? BOOK_CHAPTERS[0];
 
@@ -570,7 +575,11 @@ export function OurStoryView({
                   <span className="tabular-nums text-[#5B484B]">
                     {chapterSlots.verifiedCount > 0
                       ? chapterSlots.storyArtCount > 0
-                        ? `${chapterSlots.verifiedPhotoCount} Photos · ${chapterSlots.verifiedVideoCount} Videos · ${chapterSlots.storyArtCount} Story Art`
+                        ? language === 'ne'
+                          ? `${chapterSlots.verifiedPhotoCount} तस्बिर · ${chapterSlots.verifiedVideoCount} भिडियो · ${chapterSlots.storyArtCount} कथा कला`
+                          : `${chapterSlots.verifiedPhotoCount} Photos · ${chapterSlots.verifiedVideoCount} Videos · ${chapterSlots.storyArtCount} Story Art`
+                        : language === 'ne'
+                        ? `${chapterSlots.verifiedPhotoCount} तस्बिर · ${chapterSlots.verifiedVideoCount} भिडियो`
                         : `${chapterSlots.verifiedPhotoCount} Photos · ${chapterSlots.verifiedVideoCount} Videos`
                       : language === 'ne'
                       ? '३ कथा कला (Story Art)'
@@ -753,9 +762,13 @@ export function OurStoryView({
                     return null;
                   }
 
-                  const cleanTitle = sanitizePublicMediaText(
-                    language === 'ne' && mem.titleNe ? mem.titleNe : mem.title
+                  const leadMeta = getPublicMemoryDisplayMeta(
+                    mem,
+                    language,
+                    normalized.all[0]?.asset,
+                    publicNotes
                   );
+                  const cleanTitle = leadMeta.title;
                   const cleanDesc = sanitizePublicMediaText(
                     language === 'ne' && mem.descriptionNe
                       ? mem.descriptionNe
@@ -767,22 +780,40 @@ export function OurStoryView({
                       key={mem.id}
                       className="border border-[#1D1214]/15 bg-[#FFFFFF]/75 p-6"
                     >
-                      <p className="text-xs text-[#5B484B]">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5B484B]">
                         <span className="tabular-nums">{mem.eventDate}</span>
-                        {mem.location ? ` · ${mem.location}` : ''}
-                      </p>
+                        {leadMeta.location && (
+                          <span className="inline-flex items-center gap-1">
+                            <span aria-hidden="true">·</span>
+                            <MapPin className="h-3 w-3 text-[#521322]" aria-hidden="true" />
+                            <span>{leadMeta.location}</span>
+                          </span>
+                        )}
+                        {leadMeta.feeling && (
+                          <span className="inline-flex items-center gap-1 text-[#521322]">
+                            <span aria-hidden="true">·</span>
+                            <Heart className="h-3 w-3" aria-hidden="true" />
+                            <span>{leadMeta.feeling}</span>
+                          </span>
+                        )}
+                      </div>
                       <h4 className="font-display mt-1 text-xl text-[#1D1214]">
                         {cleanTitle}
                       </h4>
-                      {cleanDesc && (
+                      {leadMeta.note ? (
+                        <p className="mt-1.5 text-sm leading-relaxed italic text-[#5B484B]">
+                          “{leadMeta.note}”
+                        </p>
+                      ) : cleanDesc ? (
                         <p className="mt-1.5 text-sm leading-relaxed text-[#5B484B]">
                           {cleanDesc}
                         </p>
-                      )}
+                      ) : null}
 
                       <div className="mt-4 grid gap-4 sm:grid-cols-2">
                         {visiblePhotos.map((entry, pIdx) => {
-                          const caption = sanitizePublicMediaText(entry.asset.caption);
+                          const rawCap = sanitizePublicMediaText(entry.asset.caption);
+                          const caption = isSuppressedAutoLabel(rawCap) ? '' : rawCap;
                           return (
                             <ArchivalMediaFrame key={entry.asset.id} delay={pIdx * 0.05}>
                               <figure className="group overflow-hidden border border-[#1D1214]/12 bg-[#0B090A]">
@@ -809,7 +840,8 @@ export function OurStoryView({
                           );
                         })}
                         {visibleVideos.map((entry, vIdx) => {
-                          const caption = sanitizePublicMediaText(entry.asset.caption);
+                          const rawCap = sanitizePublicMediaText(entry.asset.caption);
+                          const caption = isSuppressedAutoLabel(rawCap) ? '' : rawCap;
                           return (
                             <ArchivalMediaFrame key={entry.asset.id} delay={vIdx * 0.05}>
                               <figure className="group overflow-hidden border border-[#1D1214]/12 bg-[#0B090A]">

@@ -1,18 +1,24 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowRight, BookOpen, Camera, Globe, Sparkles } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { ArrowRight, BookOpen, Camera, Globe, Heart, MapPin, Sparkles } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import velvetBackdrop from '../assets/images/atmosphere_burgundy_velvet_1797568163317.jpg';
+import { ChristmasCelebrationHero } from '../components/ChristmasCelebrationHero';
 import { ChronicleChaptersSection } from '../components/ChronicleChaptersSection';
 import { AmbientMotes, ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
 import {
+  DirectMediaLightbox,
   DirectPhotoImage,
   GalleryMediaEntry,
+  HoverExpandHint,
+  getArchiveMediaStats,
+  getPublicMemoryDisplayMeta,
   normalizeMemoryAssets,
 } from '../components/MediaGalleryPrimitives';
 import { BOOK_CHAPTERS } from '../data/chapters';
 import { COPY, SITE_PAGES } from '../data/i18n';
+import { useViewerMemoryNotes } from '../services/viewerNotesStore';
 import { Language, MemoryRecord, PageId } from '../types/story';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -43,6 +49,8 @@ export function HomeView({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const heroBgRef = useRef<HTMLImageElement | null>(null);
   const heroSectionRef = useRef<HTMLElement | null>(null);
+  const { publicNotes } = useViewerMemoryNotes();
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     if (prefersReducedMotion || !rootRef.current) return;
@@ -85,7 +93,11 @@ export function HomeView({
   }, [prefersReducedMotion]);
 
   const curatedPages = SITE_PAGES.filter((p) => p.id !== 'home');
-  const publishedMemoriesCount = publishedMemories.length;
+  const archiveStats = useMemo(
+    () => getArchiveMediaStats(publishedMemories),
+    [publishedMemories]
+  );
+  const publishedMemoriesCount = archiveStats.memoryCount;
 
   const featuredHighlights = useMemo(() => {
     const items: GalleryMediaEntry[] = [];
@@ -105,12 +117,33 @@ export function HomeView({
     return items;
   }, [publishedMemories]);
 
+  const scrollToLoveStory = () => {
+    if (typeof document !== 'undefined') {
+      const target = document.getElementById('our-love-story-section');
+      if (target) {
+        target.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+        return;
+      }
+    }
+    onNavigate('our-story');
+  };
+
   return (
     <div ref={rootRef}>
-      {/* Opening Cinematic Screen */}
+      {/* FIRST SCREEN: Extraordinary Christmas & New Year 2027 Celebration Experience */}
+      <ChristmasCelebrationHero
+        language={language}
+        onToggleLanguage={onToggleLanguage}
+        onCelebrate={onCelebrate}
+        onContinueToLoveStory={scrollToLoveStory}
+        onNavigate={onNavigate}
+      />
+
+      {/* SECOND SECTION (AFTER CELEBRATION): Original Our Love Story Opening */}
       <section
+        id="our-love-story-section"
         ref={heroSectionRef}
-        className="relative flex min-h-[calc(100vh-4rem)] items-end overflow-hidden border-b border-[#D9B668]/20 pb-16 pt-20 sm:items-center sm:py-24"
+        className="relative flex min-h-[82vh] items-end overflow-hidden border-b border-[#D9B668]/20 pb-16 pt-20 sm:items-center sm:py-24"
       >
         {/* Atmospheric people-free burgundy velvet candlelight backdrop with parallax */}
         <img
@@ -137,62 +170,44 @@ export function HomeView({
         <AmbientMotes density="normal" />
 
         <div className="relative z-10 mx-auto w-full max-w-6xl px-5 sm:px-8">
-          {/* Sub-hero utility row: Edition marker + Language Switcher */}
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.3 }}
             transition={{ duration: 0.65, ease: CINEMA_EASE }}
             className="mb-10 flex flex-wrap items-center justify-between gap-4 border-b border-[#D9B668]/20 pb-4"
           >
             <p className="text-xs tracking-[0.26em] text-[#D9B668] uppercase">
-              {t.heroEditionLine}
+              {language === 'ne'
+                ? 'उत्सवपछि · हाम्रो वास्तविक प्रेम कथा'
+                : `After the Celebration · ${t.heroEditionLine}`}
             </p>
-
-            <div className="inline-flex border border-[#D9B668]/35 bg-[#0B090A]/80 p-0.5 backdrop-blur-md">
-              <button
-                type="button"
-                onClick={() => onToggleLanguage('en')}
-                className={`min-h-[34px] px-3 text-xs font-medium transition-colors ${
-                  language === 'en'
-                    ? 'bg-[#D9B668] text-[#0B090A]'
-                    : 'text-[#DFD5C3] hover:text-[#F6F1E7]'
-                }`}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleLanguage('ne')}
-                className={`font-nepali min-h-[34px] px-3 text-xs font-medium transition-colors ${
-                  language === 'ne'
-                    ? 'bg-[#D9B668] text-[#0B090A]'
-                    : 'text-[#DFD5C3] hover:text-[#F6F1E7]'
-                }`}
-              >
-                नेपाली
-              </button>
-            </div>
+            <span className="tabular-nums text-xs text-[#DFD5C3]/80">
+              {language === 'ne' ? '२३ अध्याय · ५५ पृष्ठको दस्तावेज' : '23 Chapters · 55-Page Manuscript'}
+            </span>
           </motion.div>
 
           <div className="max-w-3xl">
             <motion.p
               initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.65, delay: 0.1, ease: CINEMA_EASE }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.3 }}
+              transition={{ duration: 0.65, delay: 0.08, ease: CINEMA_EASE }}
               className="tabular-nums text-xs tracking-[0.32em] text-[#E6CB8E] uppercase sm:text-sm"
             >
               {t.heroYears} · {language === 'ne' ? 'सुशील र सञ्जु' : 'Sushil & Sanju'}
             </motion.p>
 
             <div className="mt-4 overflow-hidden">
-              <motion.h1
-                initial={prefersReducedMotion ? false : { opacity: 0, y: 34 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.85, delay: 0.2, ease: CINEMA_EASE }}
+              <motion.h2
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 26 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.3 }}
+                transition={{ duration: 0.8, delay: 0.16, ease: CINEMA_EASE }}
                 className="font-display text-balance text-5xl leading-[1.03] font-medium tracking-tight text-[#F6F1E7] sm:text-7xl lg:text-8xl"
               >
                 {t.heroTitle}
-              </motion.h1>
+              </motion.h2>
             </div>
 
             <motion.p
@@ -288,8 +303,14 @@ export function HomeView({
                 ? 'Memory'
                 : 'Memories'}
             </p>
-            <p className="mt-1 text-xs text-[#DFD5C3]/75">
-              {language === 'ne' ? 'केवल मौलिक तस्बिर र भिडियो' : 'Original media only'}
+            <p className="tabular-nums mt-1 text-xs text-[#DFD5C3]/75">
+              {language === 'ne'
+                ? `${archiveStats.photoCount} तस्बिर · ${archiveStats.videoCount} भिडियो`
+                : `${archiveStats.photoCount} ${
+                    archiveStats.photoCount === 1 ? 'Photo' : 'Photos'
+                  } · ${archiveStats.videoCount} ${
+                    archiveStats.videoCount === 1 ? 'Video' : 'Videos'
+                  }`}
             </p>
           </CinemaReveal>
 
@@ -359,35 +380,56 @@ export function HomeView({
             </CinemaReveal>
 
             <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {featuredHighlights.map((entry, idx) => (
-                <ArchivalMediaFrame key={`${entry.memory.id}-${entry.asset.id}`} delay={idx * 0.05}>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('our-memories')}
-                    className="group block w-full border border-[#D9B668]/20 bg-[#140C0E] p-3 text-left transition-all duration-300 hover:border-[#D9B668]/60"
+              {featuredHighlights.map((entry, idx) => {
+                const meta = getPublicMemoryDisplayMeta(
+                  entry.memory,
+                  language,
+                  entry.asset,
+                  publicNotes
+                );
+                return (
+                  <ArchivalMediaFrame
+                    key={`${entry.memory.id}-${entry.asset.id}`}
+                    delay={idx * 0.05}
                   >
-                    <div className="aspect-[4/3] w-full overflow-hidden bg-[#0B090A]">
-                      <DirectPhotoImage
-                        asset={entry.asset}
-                        memory={entry.memory}
-                        alt={entry.asset.caption || entry.memory.title}
-                        className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                      />
-                    </div>
-                    <div className="mt-3 px-1">
-                      <p className="tabular-nums text-[11px] text-[#D9B668]/85">
-                        {entry.memory.eventDate}
-                        {entry.memory.location ? ` · ${entry.memory.location}` : ''}
-                      </p>
-                      <p className="font-display mt-0.5 truncate text-xl text-[#F6F1E7] group-hover:text-[#E6CB8E]">
-                        {language === 'ne' && entry.memory.titleNe
-                          ? entry.memory.titleNe
-                          : entry.memory.title}
-                      </p>
-                    </div>
-                  </button>
-                </ArchivalMediaFrame>
-              ))}
+                    <button
+                      type="button"
+                      onClick={() => setLightboxIndex(idx)}
+                      className="group block w-full border border-[#D9B668]/20 bg-[#140C0E] p-3 text-left transition-all duration-300 hover:border-[#D9B668]/60"
+                    >
+                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0B090A]">
+                        <DirectPhotoImage
+                          asset={entry.asset}
+                          memory={entry.memory}
+                          alt={meta.caption || meta.title}
+                          className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                        />
+                        <HoverExpandHint />
+                      </div>
+                      <div className="mt-3 px-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#D9B668]/85">
+                          <span className="tabular-nums">{entry.memory.eventDate}</span>
+                          {meta.location && (
+                            <span className="inline-flex items-center gap-1 text-[#DFD5C3]/85">
+                              <MapPin className="h-3 w-3 text-[#D9B668]" aria-hidden="true" />
+                              <span className="truncate">{meta.location}</span>
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-display mt-0.5 truncate text-xl text-[#F6F1E7] group-hover:text-[#E6CB8E]">
+                          {meta.title}
+                        </p>
+                        {meta.feeling && (
+                          <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#E6CB8E]/90">
+                            <Heart className="h-3 w-3 text-[#D9B668]" aria-hidden="true" />
+                            <span>{meta.feeling}</span>
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  </ArchivalMediaFrame>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -466,7 +508,41 @@ export function HomeView({
           onSelectChapter={onSelectChapter}
           onNavigate={onNavigate}
         />
+
+        {/* FINAL SECTION ANCHOR: Our Journey 2027 */}
+        <CinemaReveal className="mt-20 border border-[#D9B668]/30 bg-gradient-to-br from-[#24070E]/90 via-[#140C0E] to-[#0E261D]/65 p-8 text-center sm:p-12">
+          <p className="text-xs tracking-[0.26em] text-[#D9B668] uppercase">
+            {language === 'ne' ? 'अन्तिम गन्तव्य · खण्ड ०९' : 'Final Chapter · Section 09'}
+          </p>
+          <h2 className="font-display mt-3 text-3xl font-medium text-[#F6F1E7] sm:text-5xl">
+            {language === 'ne' ? 'हाम्रो यात्रा २०२७ र अन्तिम निमन्त्रणा' : 'Our Journey 2027'}
+          </h2>
+          <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-[#DFD5C3] sm:text-base">
+            {language === 'ne'
+              ? '२३ अध्याय र ५५ पृष्ठको इमान्दार यात्रालाई पार गर्दै—अब क्रिसमस र नयाँ वर्ष २०२७ को शान्त साँझ, आशाका शब्दहरू र नयाँ सुरुवातको निमन्त्रणा यहाँ प्रतीक्षारत छ।'
+              : 'Walk beyond all 23 chapters into the closing evening of our chronicle—Christmas & New Year 2027 candlelights, shared wishes, and an open heart for what comes next.'}
+          </p>
+          <div className="mt-7 flex flex-wrap justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => onNavigate('christmas-2027')}
+              className="group inline-flex min-h-[48px] items-center gap-2.5 bg-[#D9B668] px-7 py-3 text-xs font-semibold tracking-wider text-[#0B090A] uppercase transition-colors hover:bg-[#E6CB8E]"
+            >
+              <span>
+                {language === 'ne' ? 'हाम्रो यात्रा २०२७ खोल्नुहोस्' : 'Open Our Journey 2027'}
+              </span>
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            </button>
+          </div>
+        </CinemaReveal>
       </section>
+
+      <DirectMediaLightbox
+        items={featuredHighlights}
+        activeIndex={lightboxIndex}
+        language={language}
+        onChangeIndex={setLightboxIndex}
+      />
     </div>
   );
 }

@@ -1,12 +1,19 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { Calendar, Gift, MapPin, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { Calendar, Gift, Heart, MapPin, Sparkles } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
 import {
+  DirectMediaLightbox,
   DirectPhotoImage,
   DirectVideoPoster,
+  GalleryMediaEntry,
+  HoverExpandHint,
+  getPublicMemoryDisplayMeta,
   normalizeMemoryAssets,
+  sanitizePublicMediaText,
+  translateCategory,
 } from '../components/MediaGalleryPrimitives';
+import { useViewerMemoryNotes } from '../services/viewerNotesStore';
 import { Language, MemoryCategory, MemoryRecord, PageId } from '../types/story';
 
 interface SpecialMomentsViewProps {
@@ -65,7 +72,9 @@ export function SpecialMomentsView({
   onNavigate,
 }: SpecialMomentsViewProps) {
   const prefersReducedMotion = useReducedMotion();
+  const { publicNotes } = useViewerMemoryNotes();
   const [activeGroup, setActiveGroup] = useState<string>('all');
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const specialMemories = publishedMemories.filter((m) =>
     MOMENT_GROUPS.some((g) => g.key === m.category) ||
@@ -77,6 +86,20 @@ export function SpecialMomentsView({
     activeGroup === 'all'
       ? specialMemories
       : specialMemories.filter((m) => m.category === activeGroup);
+
+  const lightboxEntries = useMemo<GalleryMediaEntry[]>(() => {
+    const entries: GalleryMediaEntry[] = [];
+    for (const mem of visibleMemories) {
+      const normalized = normalizeMemoryAssets(mem);
+      entries.push(...normalized.all);
+    }
+    return entries;
+  }, [visibleMemories]);
+
+  const openLightboxForAsset = (assetId: string) => {
+    const idx = lightboxEntries.findIndex((e) => e.asset.id === assetId);
+    if (idx >= 0) setLightboxIndex(idx);
+  };
 
   return (
     <div className="min-h-screen text-[#F6F1E7]">
@@ -105,7 +128,10 @@ export function SpecialMomentsView({
           <div className="mt-8 flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setActiveGroup('all')}
+              onClick={() => {
+                setActiveGroup('all');
+                setLightboxIndex(null);
+              }}
               className={`relative min-h-[38px] border px-4 text-xs font-medium transition-colors ${
                 activeGroup === 'all'
                   ? 'border-[#D9B668] text-[#0B090A]'
@@ -133,7 +159,10 @@ export function SpecialMomentsView({
                 <button
                   key={grp.key}
                   type="button"
-                  onClick={() => setActiveGroup(grp.key)}
+                  onClick={() => {
+                    setActiveGroup(grp.key);
+                    setLightboxIndex(null);
+                  }}
                   className={`relative min-h-[38px] border px-4 text-xs font-medium transition-colors ${
                     active
                       ? 'border-[#D9B668] text-[#0B090A]'
@@ -164,65 +193,93 @@ export function SpecialMomentsView({
       <section className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8">
         {visibleMemories.length > 0 ? (
           <div className="grid gap-8 md:grid-cols-2">
-            {visibleMemories.map((mem, idx) => (
-              <CinemaReveal key={mem.id} delay={Math.min(idx * 0.05, 0.25)}>
-                <article className="group border border-[#D9B668]/20 bg-[#140C0E] p-6 transition-colors duration-300 hover:border-[#D9B668]/55">
-                  {(() => {
-                    const normalized = normalizeMemoryAssets(mem);
-                    const leadPhoto = normalized.photos[0];
-                    const leadVideo = normalized.videos[0];
-                    if (leadPhoto) {
-                      return (
-                        <ArchivalMediaFrame className="mb-5 aspect-[4/3] overflow-hidden bg-[#0B090A]">
+            {visibleMemories.map((mem, idx) => {
+              const normalized = normalizeMemoryAssets(mem);
+              const leadPhoto = normalized.photos[0];
+              const leadVideo = normalized.videos[0];
+              const leadAsset = leadPhoto?.asset || leadVideo?.asset;
+              const meta = getPublicMemoryDisplayMeta(mem, language, leadAsset, publicNotes);
+              const cleanDesc = sanitizePublicMediaText(
+                language === 'ne' && mem.descriptionNe ? mem.descriptionNe : mem.description
+              );
+
+              return (
+                <CinemaReveal key={mem.id} delay={Math.min(idx * 0.05, 0.25)}>
+                  <article className="group border border-[#D9B668]/20 bg-[#140C0E] p-6 transition-colors duration-300 hover:border-[#D9B668]/55">
+                    {leadPhoto ? (
+                      <ArchivalMediaFrame className="mb-5 aspect-[4/3] overflow-hidden bg-[#0B090A]">
+                        <button
+                          type="button"
+                          onClick={() => openLightboxForAsset(leadPhoto.asset.id)}
+                          className="relative block h-full w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-[#D9B668]"
+                        >
                           <DirectPhotoImage
                             asset={leadPhoto.asset}
                             memory={mem}
-                            alt={leadPhoto.asset.caption || mem.title}
+                            alt={meta.caption || meta.title}
                             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                           />
-                        </ArchivalMediaFrame>
-                      );
-                    }
-                    if (leadVideo) {
-                      return (
-                        <ArchivalMediaFrame className="mb-5 aspect-[4/3] overflow-hidden bg-[#0B090A]">
+                          <HoverExpandHint />
+                        </button>
+                      </ArchivalMediaFrame>
+                    ) : leadVideo ? (
+                      <ArchivalMediaFrame className="mb-5 aspect-[4/3] overflow-hidden bg-[#0B090A]">
+                        <button
+                          type="button"
+                          onClick={() => openLightboxForAsset(leadVideo.asset.id)}
+                          className="relative block h-full w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-[#D9B668]"
+                        >
                           <DirectVideoPoster
                             asset={leadVideo.asset}
                             memory={mem}
-                            title={leadVideo.asset.caption || mem.title}
+                            title={meta.caption || meta.title}
                             language={language}
                           />
-                        </ArchivalMediaFrame>
-                      );
-                    }
-                    return null;
-                  })()}
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#D9B668]">
-                    <span className="tabular-nums inline-flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                      {mem.eventDate}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{mem.category}</span>
-                    {mem.location && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1 text-[#DFD5C3]">
-                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                          {mem.location}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <h2 className="font-display mt-3 text-2xl text-[#F6F1E7]">
-                    {mem.title}
-                  </h2>
-                  <p className="mt-2 text-sm leading-relaxed text-[#DFD5C3]">
-                    {mem.description}
-                  </p>
-                </article>
-              </CinemaReveal>
-            ))}
+                        </button>
+                      </ArchivalMediaFrame>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#D9B668]">
+                      <span className="tabular-nums inline-flex items-center gap-1">
+                        <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                        {mem.eventDate}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{translateCategory(mem.category, language)}</span>
+                      {meta.location && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-[#DFD5C3]">
+                            <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                            {meta.location}
+                          </span>
+                        </>
+                      )}
+                      {meta.feeling && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-[#E6CB8E]">
+                            <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+                            {meta.feeling}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <h2 className="font-display mt-3 text-2xl text-[#F6F1E7]">
+                      {meta.title}
+                    </h2>
+                    {meta.note ? (
+                      <p className="mt-2 text-sm leading-relaxed italic text-[#DFD5C3]">
+                        “{meta.note}”
+                      </p>
+                    ) : cleanDesc ? (
+                      <p className="mt-2 text-sm leading-relaxed text-[#DFD5C3]">
+                        {cleanDesc}
+                      </p>
+                    ) : null}
+                  </article>
+                </CinemaReveal>
+              );
+            })}
           </div>
         ) : (
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -266,6 +323,13 @@ export function SpecialMomentsView({
           </div>
         )}
       </section>
+
+      <DirectMediaLightbox
+        items={lightboxEntries}
+        activeIndex={lightboxIndex}
+        language={language}
+        onChangeIndex={setLightboxIndex}
+      />
     </div>
   );
 }

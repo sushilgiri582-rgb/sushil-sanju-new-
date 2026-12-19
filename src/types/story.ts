@@ -99,3 +99,18 @@ export interface HopeNote {
   message: string;
   createdAt: string;
 }
+
+export interface ViewerMemoryNote {
+  id: string;
+  memoryId: string;
+  assetKey: string;
+  driveFileId?: string;
+  authorName?: string;
+  location: string;
+  feeling: string;
+  note: string;
+  status: 'pending' | 'approved';
+  createdAt: string;
+  updatedAt: string;
+  showLocally?: boolean;
+}

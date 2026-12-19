@@ -19,9 +19,11 @@ interface OurLettersViewProps {
 interface VerifiedCorrespondence {
   id: string;
   dateLabel: string;
+  dateLabelNe: string;
   titleEn: string;
   titleNe: string;
   sourceRef: string;
+  sourceRefNe: string;
   bodyEn: string;
   bodyNe: string;
   quoteNe: string;
@@ -33,9 +35,11 @@ const VERIFIED_LETTERS: VerifiedCorrespondence[] = [
   {
     id: 'airport-letter',
     dateLabel: 'Departure Night · 11:00 PM Flight',
+    dateLabelNe: 'बिदाइ रात · राती ११:०० बजेको उडान',
     titleEn: 'Sanju’s Airport Farewell Letter',
     titleNe: 'एयरपोर्टमा सञ्जुले दिएको बिदाइ चिठी',
     sourceRef: 'Manuscript Pages 22 & 31',
+    sourceRefNe: 'मूल दस्तावेज पृष्ठ २२ र ३१',
     quoteNe: '“म तिमी बिना अपूर्ण छु”',
     bodyEn:
       'On the evening she departed abroad, Sanju handed Sushil a letter at the airport. It was not ordinary paper—her handwriting expressed gratitude for their relationship, praise for Sushil’s steady support during her visa preparation, faith in their bond, and a promise to return. Sushil kept it neatly arranged and reread it whenever distance felt heavy.',
@@ -45,9 +49,11 @@ const VERIFIED_LETTERS: VerifiedCorrespondence[] = [
   {
     id: 'email-reconciliation',
     dateLabel: 'Long Distance Reflection',
+    dateLabelNe: 'लामो दूरीबीचको आत्मसमीक्षा',
     titleEn: 'Honest Email Across the Distance',
     titleNe: 'दूरीबीच लेखिएको इमान्दार इमेल',
     sourceRef: 'Manuscript Page 10',
+    sourceRefNe: 'मूल दस्तावेज पृष्ठ १०',
     quoteNe: '“All the best, You can do it ❤”',
     bodyEn:
       'During a period of hurt and misunderstanding after painful remarks, Sushil wrote plainly by email about having patiently forgiven earlier mistakes while being judged harshly for one error of his own. In reply, Sanju sent a brief note of encouragement—“All the best, You can do it ❤”—which lightened his heart as he awaited his Malta interview and Loksewa results.',
@@ -57,9 +63,11 @@ const VERIFIED_LETTERS: VerifiedCorrespondence[] = [
   {
     id: 'valentine-messages',
     dateLabel: 'Valentine’s Week · Feb 7–14',
+    dateLabelNe: 'भ्यालेन्टाइन सप्ताह · फेब्रुअरी ७–१४',
     titleEn: 'Messages Written for the Seven Days Website',
     titleNe: 'भ्यालेन्टाइन सप्ताह वेबसाइट र सन्देशहरू',
     sourceRef: 'Manuscript Pages 29–30 & 41–43',
+    sourceRefNe: 'मूल दस्तावेज पृष्ठ २९–३० र ४१–४३',
     quoteNe: '“Distance ले हामी टाढा भए पनि, मेरो माया तिमी सँगै छ।”',
     bodyEn:
       'Starting two days before Valentine’s Day, Sushil built dedicated pages from Rose Day to Valentine’s Day (sentwithlove.netlify.app/u/dEftCUByAY/...) filled with their memories, Rose Day greetings, and an unguarded Propose Day confession that choosing her was still his confident choice.',
@@ -69,9 +77,11 @@ const VERIFIED_LETTERS: VerifiedCorrespondence[] = [
   {
     id: 'complete-chronicle-letter',
     dateLabel: 'Final Manuscript Address',
+    dateLabelNe: 'अन्तिम दस्तावेज सम्बोधन',
     titleEn: 'The 55-Page Email: Heart & Reason',
     titleNe: '५५ पृष्ठको सम्पूर्ण मनको कथा',
     sourceRef: 'Manuscript Pages 53–55',
+    sourceRefNe: 'मूल दस्तावेज पृष्ठ ५३–५५',
     quoteNe: '“यो सायद मेरो अन्तिम प्रयास हो — तिमीलाई गुमाउन नचाहने मन र आफैँलाई बचाउन चाहने बुद्धि बीचको।”',
     bodyEn:
       'After waiting seven silent days without pushing, Sushil gathered every joy, date, misunderstanding, and reflection into over fifty written pages to hand over transparently by email—not to accuse or force, but to honor what they shared and accept with dignity whatever decision her heart made.',
@@ -266,7 +276,8 @@ export function OurLettersView({
                   >
                     <div>
                       <p className="text-xs tracking-[0.2em] text-[#D9B668] uppercase">
-                        {item.dateLabel} · {item.sourceRef}
+                        {language === 'ne' ? item.dateLabelNe : item.dateLabel} ·{' '}
+                        {language === 'ne' ? item.sourceRefNe : item.sourceRef}
                       </p>
                       <h2 className="font-display mt-1.5 text-2xl text-[#F6F1E7] transition-colors group-hover:text-[#E6CB8E]">
                         {language === 'ne' ? item.titleNe : item.titleEn}
