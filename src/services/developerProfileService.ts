@@ -9,6 +9,7 @@ import {
   OperationType,
   db,
   handleFirestoreError,
+  isOfflineFirestoreError,
   storage,
 } from '../lib/firebase';
 import { processImageForArchive } from '../utils/mediaOptimizer';
@@ -77,6 +78,12 @@ export async function fetchDeveloperProfile(): Promise<DeveloperProfileData> {
       ownerId: typeof data.ownerId === 'string' ? data.ownerId : undefined,
     };
   } catch (error) {
+    if (isOfflineFirestoreError(error)) {
+      console.warn(
+        'Developer profile unavailable while Firestore reconnects; using defaults.'
+      );
+      return DEFAULT_DEVELOPER_PROFILE;
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }

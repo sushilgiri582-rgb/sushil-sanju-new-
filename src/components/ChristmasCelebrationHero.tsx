@@ -153,6 +153,456 @@ const FIREWORK_PALETTE = [
   ['#8CE0B4', '#D9B668', '#F6F1E7'],
 ];
 
+interface LightAnchor {
+  x: number; // %
+  y: number; // %
+  size: number; // px for preview (scaled for hero)
+  dur: number;
+  delay: number;
+  color: string;
+}
+
+const SCENE_CANDLE_ANCHORS: Record<HolidayScene['id'], LightAnchor[]> = {
+  // 01 Christmas Tree & Snow: foreground candelabra, fireplace mantle, chandelier, right candelabra
+  tree: [
+    { x: 9, y: 62, size: 58, dur: 2.3, delay: 0.0, color: 'rgba(255, 198, 92, 0.52)' },
+    { x: 14, y: 51, size: 46, dur: 2.8, delay: 0.4, color: 'rgba(255, 184, 76, 0.48)' },
+    { x: 21, y: 24, size: 64, dur: 3.1, delay: 0.9, color: 'rgba(255, 210, 120, 0.42)' },
+    { x: 29, y: 56, size: 34, dur: 2.5, delay: 0.2, color: 'rgba(255, 192, 88, 0.44)' },
+    { x: 94, y: 45, size: 52, dur: 2.6, delay: 0.6, color: 'rgba(255, 194, 84, 0.48)' },
+  ],
+  // 02 Snowy Village: warm glowing cottage windows, lampposts & chalet eaves
+  village: [
+    { x: 20, y: 65, size: 46, dur: 2.9, delay: 0.1, color: 'rgba(255, 202, 98, 0.56)' },
+    { x: 28, y: 76, size: 36, dur: 3.3, delay: 0.6, color: 'rgba(255, 182, 76, 0.54)' },
+    { x: 35, y: 75, size: 42, dur: 2.7, delay: 0.9, color: 'rgba(255, 198, 92, 0.56)' },
+    { x: 53, y: 63, size: 46, dur: 2.6, delay: 0.4, color: 'rgba(255, 212, 122, 0.54)' },
+    { x: 64, y: 72, size: 40, dur: 3.1, delay: 1.1, color: 'rgba(255, 194, 88, 0.50)' },
+    { x: 68, y: 66, size: 38, dur: 3.4, delay: 0.3, color: 'rgba(255, 204, 102, 0.54)' },
+    { x: 78, y: 66, size: 40, dur: 2.8, delay: 0.8, color: 'rgba(255, 186, 82, 0.56)' },
+    { x: 89, y: 42, size: 34, dur: 3.2, delay: 1.3, color: 'rgba(255, 196, 92, 0.48)' },
+    { x: 75, y: 26, size: 30, dur: 3.5, delay: 0.5, color: 'rgba(255, 206, 108, 0.46)' },
+  ],
+  // 03 Gifts & Candles: three glowing ivory taper candles + warm fireplace hearth behind
+  gifts: [
+    { x: 72, y: 21, size: 54, dur: 2.0, delay: 0.0, color: 'rgba(255, 206, 102, 0.62)' },
+    { x: 78, y: 16, size: 58, dur: 2.4, delay: 0.45, color: 'rgba(255, 196, 86, 0.66)' },
+    { x: 85, y: 14, size: 54, dur: 2.15, delay: 0.9, color: 'rgba(255, 212, 118, 0.62)' },
+    { x: 77, y: 58, size: 84, dur: 2.9, delay: 0.2, color: 'rgba(255, 152, 62, 0.42)' },
+  ],
+  // 04 Winter Trail: brass lanterns lining the snowy pine path
+  'snow-path': [
+    { x: 30, y: 61, size: 46, dur: 2.7, delay: 0.0, color: 'rgba(255, 196, 88, 0.50)' },
+    { x: 43, y: 62, size: 34, dur: 3.2, delay: 0.6, color: 'rgba(255, 202, 102, 0.44)' },
+    { x: 62, y: 62, size: 34, dur: 2.9, delay: 1.1, color: 'rgba(255, 198, 92, 0.42)' },
+    { x: 75, y: 60, size: 48, dur: 2.5, delay: 0.3, color: 'rgba(255, 192, 82, 0.52)' },
+  ],
+  // 05 2027 Fireworks: gentle golden lake reflection pulse beneath bursts
+  fireworks: [
+    { x: 48, y: 82, size: 78, dur: 3.0, delay: 0.2, color: 'rgba(246, 208, 122, 0.30)' },
+    { x: 38, y: 86, size: 52, dur: 3.4, delay: 1.0, color: 'rgba(232, 118, 142, 0.24)' },
+  ],
+};
+
+const SCENE_FAIRY_LIGHTS: Record<HolidayScene['id'], LightAnchor[]> = {
+  // Bulbs across the emerald Christmas tree & chandelier sparkle
+  tree: [
+    { x: 52, y: 12, size: 7, dur: 2.4, delay: 0.1, color: '#FFF6D6' },
+    { x: 48, y: 24, size: 6, dur: 3.1, delay: 0.7, color: '#F5D27A' },
+    { x: 57, y: 28, size: 7, dur: 2.8, delay: 0.3, color: '#FFF8E6' },
+    { x: 45, y: 40, size: 6, dur: 3.4, delay: 1.1, color: '#F6DC94' },
+    { x: 53, y: 44, size: 8, dur: 2.6, delay: 0.5, color: '#FFF5D0' },
+    { x: 60, y: 49, size: 6, dur: 3.2, delay: 1.4, color: '#F3CB6E' },
+    { x: 43, y: 58, size: 7, dur: 2.9, delay: 0.2, color: '#FFF8E6' },
+    { x: 51, y: 63, size: 7, dur: 3.5, delay: 0.9, color: '#F5D47C' },
+    { x: 58, y: 68, size: 6, dur: 2.5, delay: 1.6, color: '#FFF6D6' },
+    { x: 41, y: 76, size: 7, dur: 3.0, delay: 0.4, color: '#F6DC94' },
+    { x: 55, y: 79, size: 8, dur: 2.7, delay: 1.2, color: '#FFF8E6' },
+    { x: 64, y: 82, size: 6, dur: 3.3, delay: 0.8, color: '#F5D27A' },
+  ],
+  // Starry twilight sky & glowing village eaves
+  village: [
+    { x: 14, y: 12, size: 5, dur: 3.2, delay: 0.2, color: '#FFF8E8' },
+    { x: 26, y: 18, size: 5, dur: 2.7, delay: 0.9, color: '#E8F2FF' },
+    { x: 42, y: 10, size: 6, dur: 3.6, delay: 0.4, color: '#FFF5D6' },
+    { x: 58, y: 15, size: 5, dur: 2.9, delay: 1.3, color: '#FFF8E8' },
+    { x: 72, y: 11, size: 5, dur: 3.3, delay: 0.7, color: '#F6E3A6' },
+    { x: 35, y: 62, size: 6, dur: 2.4, delay: 0.3, color: '#F5D27A' },
+    { x: 52, y: 58, size: 6, dur: 2.8, delay: 1.0, color: '#FFF5D0' },
+    { x: 64, y: 54, size: 5, dur: 3.1, delay: 0.6, color: '#F6DC94' },
+    { x: 80, y: 40, size: 5, dur: 2.6, delay: 1.4, color: '#F5D27A' },
+  ],
+  // Bokeh tree fairy lights on left & top garland bulbs
+  gifts: [
+    { x: 8, y: 20, size: 9, dur: 3.2, delay: 0.1, color: '#F6DC94' },
+    { x: 16, y: 14, size: 8, dur: 2.7, delay: 0.8, color: '#FFF5D0' },
+    { x: 12, y: 36, size: 10, dur: 3.5, delay: 0.4, color: '#F5D27A' },
+    { x: 22, y: 30, size: 7, dur: 2.9, delay: 1.2, color: '#FFF8E6' },
+    { x: 10, y: 52, size: 8, dur: 3.0, delay: 0.6, color: '#F6DC94' },
+    { x: 20, y: 48, size: 9, dur: 2.5, delay: 1.4, color: '#FFF5D0' },
+    { x: 48, y: 6, size: 6, dur: 2.8, delay: 0.2, color: '#F5D27A' },
+    { x: 62, y: 5, size: 7, dur: 3.3, delay: 0.9, color: '#FFF8E6' },
+    { x: 91, y: 7, size: 6, dur: 2.6, delay: 1.1, color: '#F6DC94' },
+  ],
+  // Dusk stars above the snowy forest trail
+  'snow-path': [
+    { x: 24, y: 16, size: 5, dur: 3.1, delay: 0.1, color: '#FFF8E8' },
+    { x: 36, y: 10, size: 5, dur: 2.8, delay: 0.7, color: '#F6E3A6' },
+    { x: 46, y: 20, size: 6, dur: 3.4, delay: 1.2, color: '#FFF8E8' },
+    { x: 54, y: 12, size: 5, dur: 2.9, delay: 0.4, color: '#FFE9EE' },
+    { x: 60, y: 26, size: 5, dur: 3.2, delay: 1.5, color: '#FFF5D6' },
+    { x: 49, y: 61, size: 5, dur: 2.4, delay: 0.3, color: '#F5D27A' },
+    { x: 55, y: 61, size: 5, dur: 2.7, delay: 0.8, color: '#FFF5D0' },
+  ],
+  // Sky sparkles over the fireworks lake
+  fireworks: [
+    { x: 28, y: 28, size: 7, dur: 2.1, delay: 0.1, color: '#FFF6D6' },
+    { x: 40, y: 16, size: 8, dur: 2.5, delay: 0.6, color: '#F6DC94' },
+    { x: 52, y: 22, size: 8, dur: 2.2, delay: 1.0, color: '#FFF8E6' },
+    { x: 64, y: 18, size: 7, dur: 2.7, delay: 0.3, color: '#F7A9B8' },
+    { x: 74, y: 30, size: 6, dur: 2.4, delay: 1.2, color: '#F6DC94' },
+    { x: 34, y: 42, size: 6, dur: 2.8, delay: 0.8, color: '#F7A9B8' },
+    { x: 60, y: 40, size: 7, dur: 2.3, delay: 0.5, color: '#FFF6D6' },
+    { x: 48, y: 52, size: 6, dur: 2.6, delay: 1.4, color: '#E6CB8E' },
+  ],
+};
+
+const CSS_SNOW_FLAKES = [
+  { x: 6, size: 3, dur: 5.8, delay: -0.4 },
+  { x: 14, size: 2, dur: 6.9, delay: -2.1 },
+  { x: 23, size: 3, dur: 5.4, delay: -3.5 },
+  { x: 34, size: 2, dur: 7.1, delay: -1.2 },
+  { x: 44, size: 3, dur: 6.2, delay: -4.1 },
+  { x: 55, size: 2, dur: 5.9, delay: -0.9 },
+  { x: 66, size: 3, dur: 6.6, delay: -2.8 },
+  { x: 76, size: 2, dur: 5.7, delay: -1.7 },
+  { x: 86, size: 3, dur: 6.4, delay: -3.9 },
+  { x: 94, size: 2, dur: 7.2, delay: -0.6 },
+];
+
+function HolidaySceneAtmosphere({
+  sceneId,
+  variant,
+  prefersReducedMotion,
+}: {
+  sceneId: HolidayScene['id'];
+  variant: 'hero' | 'preview' | 'thumbnail';
+  prefersReducedMotion: boolean;
+}) {
+  if (prefersReducedMotion) return null;
+
+  const candles = SCENE_CANDLE_ANCHORS[sceneId];
+  const bulbs = SCENE_FAIRY_LIGHTS[sceneId];
+  const isHero = variant === 'hero';
+  const isThumb = variant === 'thumbnail';
+  const scaleGlow = isHero ? 2.8 : isThumb ? 0.42 : 1;
+  const visibleBulbs = isThumb ? bulbs.slice(0, 4) : bulbs;
+  const visibleCandles = isThumb ? candles.slice(0, 2) : candles;
+  const visibleFlakes = isThumb ? CSS_SNOW_FLAKES.slice(0, 4) : CSS_SNOW_FLAKES;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+    >
+      {/* 1. Warm Candlelight / Hearth / Lantern Flicker */}
+      {visibleCandles.map((c, i) => (
+        <span
+          key={`candle-${sceneId}-${i}`}
+          className="animate-candle-flicker absolute rounded-full mix-blend-screen"
+          style={{
+            left: `${c.x}%`,
+            top: `${c.y}%`,
+            width: `${Math.round(c.size * scaleGlow)}px`,
+            height: `${Math.round(c.size * scaleGlow)}px`,
+            background: `radial-gradient(circle, ${c.color} 0%, rgba(255,168,68,0.16) 44%, transparent 74%)`,
+            animationDuration: `${c.dur}s`,
+            animationDelay: `${c.delay}s`,
+          }}
+        />
+      ))}
+
+      {/* 2. Twinkling Gold & Warm-White Fairy Lights / Stars */}
+      {visibleBulbs.map((b, i) => {
+        const dotSize = isHero ? Math.round(b.size * 1.45) : isThumb ? 3 : b.size;
+        return (
+          <span
+            key={`bulb-${sceneId}-${i}`}
+            className="animate-fairy-twinkle absolute rounded-full"
+            style={{
+              left: `${b.x}%`,
+              top: `${b.y}%`,
+              width: `${dotSize}px`,
+              height: `${dotSize}px`,
+              backgroundColor: b.color,
+              boxShadow: `0 0 ${isHero ? 14 : isThumb ? 5 : 8}px ${b.color}, 0 0 ${isHero ? 24 : isThumb ? 8 : 14}px rgba(217,182,104,0.65)`,
+              animationDuration: `${b.dur}s`,
+              animationDelay: `${b.delay}s`,
+            }}
+          />
+        );
+      })}
+
+      {/* 3. Scene 05 Multi-Burst Ring Shimmer + Rising Golden Sparks + Glowing 2027 */}
+      {sceneId === 'fireworks' && (
+        <>
+          <span
+            className="animate-firework-bloom absolute rounded-full border border-[#F6E3A6]/70"
+            style={{
+              left: '48%',
+              top: '28%',
+              width: isHero ? '250px' : isThumb ? '34px' : '96px',
+              height: isHero ? '250px' : isThumb ? '34px' : '96px',
+              background:
+                'radial-gradient(circle, rgba(255,232,162,0.38) 0%, rgba(217,75,106,0.18) 48%, transparent 72%)',
+              animationDuration: '3.0s',
+              animationDelay: '0s',
+            }}
+          />
+          <span
+            className="animate-firework-bloom absolute rounded-full border border-[#D94B6A]/65"
+            style={{
+              left: '66%',
+              top: '36%',
+              width: isHero ? '205px' : isThumb ? '28px' : '78px',
+              height: isHero ? '205px' : isThumb ? '28px' : '78px',
+              background:
+                'radial-gradient(circle, rgba(247,169,184,0.32) 0%, rgba(217,182,104,0.16) 48%, transparent 72%)',
+              animationDuration: '3.3s',
+              animationDelay: '1.1s',
+            }}
+          />
+          <span
+            className="animate-firework-bloom absolute rounded-full border border-[#FFE59E]/60"
+            style={{
+              left: '31%',
+              top: '34%',
+              width: isHero ? '185px' : isThumb ? '24px' : '68px',
+              height: isHero ? '185px' : isThumb ? '24px' : '68px',
+              background:
+                'radial-gradient(circle, rgba(246,214,132,0.30) 0%, rgba(217,75,106,0.14) 50%, transparent 72%)',
+              animationDuration: '2.9s',
+              animationDelay: '1.9s',
+            }}
+          />
+
+          {/* Rising Champagne-Gold Sparks */}
+          {!isThumb &&
+            [18, 29, 41, 49, 58, 67, 79].map((xPos, idx) => (
+              <span
+                key={`rising-spark-${idx}`}
+                className="animate-rising-spark absolute bottom-2 rounded-full"
+                style={{
+                  left: `${xPos}%`,
+                  width: isHero ? '4px' : '2.5px',
+                  height: isHero ? '4px' : '2.5px',
+                  backgroundColor: idx % 3 === 0 ? '#F7A9B8' : '#FFE8A3',
+                  boxShadow:
+                    idx % 3 === 0
+                      ? '0 0 8px rgba(217,75,106,0.9)'
+                      : '0 0 10px rgba(255,220,128,0.95)',
+                  animationDuration: `${3.4 + (idx % 3) * 0.8}s`,
+                  animationDelay: `${idx * -0.65}s`,
+                }}
+              />
+            ))}
+
+          {/* Glowing 2027 Shimmer Stamp on Active Preview Card */}
+          {variant === 'preview' && (
+            <span
+              className="animate-shimmer-2027 font-display pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 bg-gradient-to-b from-[#FFF8DF] via-[#F0D080] to-[#C89436] bg-clip-text text-3xl font-semibold tracking-[0.14em] text-transparent"
+            >
+              2027
+            </span>
+          )}
+        </>
+      )}
+
+      {/* 4. Soft Falling CSS Snow for Thumbnails (Hero & Preview Card use smooth 60fps Canvas snow) */}
+      {isThumb &&
+        visibleFlakes.map((f, i) => (
+          <span
+            key={`snow-${variant}-${i}`}
+            className="animate-snow-drift-sm absolute top-0 rounded-full bg-[#FFFDF7]/90"
+            style={{
+              left: `${f.x}%`,
+              width: '2px',
+              height: '2px',
+              boxShadow: '0 0 4px rgba(255,250,235,0.6)',
+              animationDuration: `${f.dur * 0.92}s`,
+              animationDelay: `${f.delay}s`,
+            }}
+          />
+        ))}
+    </div>
+  );
+}
+
+/** Lightweight Canvas 2D overlay on the active 01/05–05/05 preview card:
+ *  soft drifting snow on ALL 5 scenes + miniature golden/crimson firework bursts on scene 05. */
+function PreviewCardCanvasOverlay({
+  sceneId,
+  prefersReducedMotion,
+}: {
+  sceneId: HolidayScene['id'];
+  prefersReducedMotion: boolean;
+}) {
+  const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sceneIdRef = useRef(sceneId);
+  sceneIdRef.current = sceneId;
+
+  useEffect(() => {
+    if (prefersReducedMotion) return;
+    const canvas = miniCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let width = canvas.clientWidth || 360;
+    let height = canvas.clientHeight || 202;
+    const resize = () => {
+      width = canvas.clientWidth || 360;
+      height = canvas.clientHeight || 202;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize, { passive: true });
+
+    const flakes = Array.from({ length: 24 }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      r: 0.9 + Math.random() * 1.6,
+      vy: 14 + Math.random() * 22,
+      sway: Math.random() * Math.PI * 2,
+      alpha: 0.35 + Math.random() * 0.5,
+      gold: Math.random() < 0.25,
+    }));
+
+    const sparks: FireworkSpark[] = [];
+    const spawnBurst = () => {
+      const palette =
+        FIREWORK_PALETTE[Math.floor(Math.random() * FIREWORK_PALETTE.length)];
+      const cx = width * (0.22 + Math.random() * 0.56);
+      const cy = height * (0.18 + Math.random() * 0.34);
+      const count = 24;
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
+        const speed = 28 + Math.random() * 64;
+        sparks.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          alpha: 1,
+          decay: 0.72 + Math.random() * 0.45,
+          size: 1 + Math.random() * 1.4,
+          color: palette[Math.floor(Math.random() * palette.length)],
+          twinkle: Math.random() * Math.PI * 2,
+        });
+      }
+    };
+
+    let burstTimer = 0.25;
+    let last = performance.now();
+    let rafId = 0;
+    let paused = document.visibilityState === 'hidden';
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        paused = true;
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        paused = false;
+        last = performance.now();
+        if (!rafId) rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const tick = (now: number) => {
+      if (paused) {
+        rafId = 0;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      ctx.clearRect(0, 0, width, height);
+
+      for (const f of flakes) {
+        f.sway += dt * 1.6;
+        f.x += Math.sin(f.sway) * 10 * dt;
+        f.y += f.vy * dt;
+        if (f.y > height + 4) {
+          f.y = -4;
+          f.x = Math.random() * width;
+        }
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = f.gold
+          ? `rgba(246, 224, 152, ${f.alpha})`
+          : `rgba(255, 252, 244, ${f.alpha})`;
+        ctx.fill();
+      }
+
+      if (sceneIdRef.current === 'fireworks') {
+        burstTimer -= dt;
+        if (burstTimer <= 0) {
+          spawnBurst();
+          burstTimer = 1.15 + Math.random() * 0.6;
+        }
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.vx *= 0.96;
+        sp.vy *= 0.96;
+        sp.vy += 32 * dt;
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.alpha -= sp.decay * dt;
+        if (sp.alpha <= 0.02) {
+          sparks.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sp.alpha);
+        ctx.fillStyle = sp.color;
+        ctx.shadowColor = sp.color;
+        ctx.shadowBlur = 5;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [prefersReducedMotion]);
+
+  if (prefersReducedMotion) return null;
+
+  return (
+    <canvas
+      ref={miniCanvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-[5] h-full w-full"
+    />
+  );
+}
+
 export function ChristmasCelebrationHero({
   language,
   onToggleLanguage,
@@ -168,13 +618,48 @@ export function ChristmasCelebrationHero({
   const [liveCountdown, setLiveCountdown] = useState(getLiveCountdownTo2027);
   const [previewCountdown, setPreviewCountdown] = useState<number | null>(null);
   const [celebrationRevealed, setCelebrationRevealed] = useState(false);
-  const [isSequenceActive, setIsSequenceActive] = useState(false);
+  const [isSequenceActive, setIsSequenceActive] = useState(true);
   const [isManuallyPaused, setIsManuallyPaused] = useState(false);
-  const [isGalleryHovered, setIsGalleryHovered] = useState(false);
+  const [isTemporarilyPaused, setIsTemporarilyPaused] = useState(false);
+  const [isPointerHolding, setIsPointerHolding] = useState(false);
   const [sequenceRunId, setSequenceRunId] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const soundEnabledRef = useRef(false);
   soundEnabledRef.current = soundEnabled;
+  const activeSceneIdRef = useRef<HolidayScene['id']>(HOLIDAY_SCENES[0].id);
+  activeSceneIdRef.current = (HOLIDAY_SCENES[activeSceneIndex] ?? HOLIDAY_SCENES[0]).id;
+  const autoResumeTimerRef = useRef<number | null>(null);
+
+  const scheduleAutoResume = useCallback((delayMs = 3600) => {
+    if (autoResumeTimerRef.current !== null) {
+      window.clearTimeout(autoResumeTimerRef.current);
+      autoResumeTimerRef.current = null;
+    }
+    setIsTemporarilyPaused(true);
+    autoResumeTimerRef.current = window.setTimeout(() => {
+      autoResumeTimerRef.current = null;
+      setIsTemporarilyPaused(false);
+      setSequenceRunId((n) => n + 1);
+    }, delayMs);
+  }, []);
+
+  const clearTempPause = useCallback(() => {
+    if (autoResumeTimerRef.current !== null) {
+      window.clearTimeout(autoResumeTimerRef.current);
+      autoResumeTimerRef.current = null;
+    }
+    setIsTemporarilyPaused(false);
+  }, []);
+
+  // Clean up auto-resume timer on unmount
+  useEffect(() => {
+    return () => {
+      if (autoResumeTimerRef.current !== null) {
+        window.clearTimeout(autoResumeTimerRef.current);
+        autoResumeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Live New Year 2027 clock tick
   useEffect(() => {
@@ -183,24 +668,27 @@ export function ChristmasCelebrationHero({
   }, []);
 
   const triggerFireworkSalvo = useCallback((burstCount = 5) => {
-    salvoQueueRef.current = Math.min(salvoQueueRef.current + burstCount, 18);
+    salvoQueueRef.current = Math.min(salvoQueueRef.current + burstCount, 22);
   }, []);
 
   const isCycling =
-    previewCountdown === null && !isManuallyPaused && !isGalleryHovered;
+    previewCountdown === null &&
+    !isManuallyPaused &&
+    !isTemporarilyPaused &&
+    !isPointerHolding;
   const activeIntervalMs = isSequenceActive
     ? SEQUENCE_DURATION_MS
     : AMBIENT_DURATION_MS;
 
-  // Smooth cinematic 5-scene auto-advance (01/05 -> 02/05 -> 03/05 -> 04/05 -> 05/05)
-  // Pauses cleanly on manual thumbnail selection, hover, or during 5s countdown preview
+  // Smooth continuous 5-scene auto-advance (01/05 -> 02/05 -> 03/05 -> 04/05 -> 05/05)
+  // Auto-plays by default on load; only briefly pauses on click/hold before auto-resuming
   useEffect(() => {
     if (!isCycling) return;
     const timer = window.setTimeout(() => {
       const next = (activeSceneIndex + 1) % HOLIDAY_SCENES.length;
       setActiveSceneIndex(next);
-      if (isSequenceActive && next === HOLIDAY_SCENES.length - 1) {
-        triggerFireworkSalvo(6);
+      if (next === HOLIDAY_SCENES.length - 1) {
+        triggerFireworkSalvo(7);
       }
     }, activeIntervalMs);
     return () => window.clearTimeout(timer);
@@ -208,7 +696,6 @@ export function ChristmasCelebrationHero({
     isCycling,
     activeSceneIndex,
     activeIntervalMs,
-    isSequenceActive,
     sequenceRunId,
     triggerFireworkSalvo,
   ]);
@@ -236,10 +723,11 @@ export function ChristmasCelebrationHero({
     setPreviewCountdown(null);
     setIsSequenceActive(true);
     setIsManuallyPaused(false);
-    setIsGalleryHovered(false);
+    setIsPointerHolding(false);
+    clearTempPause();
     setActiveSceneIndex(0); // Start cinematic sequence at 01/05 and cycle through 05/05
     setSequenceRunId((n) => n + 1);
-    triggerFireworkSalvo(10);
+    triggerFireworkSalvo(11);
     onCelebrate();
 
     if (!soundEnabled) {
@@ -250,6 +738,8 @@ export function ChristmasCelebrationHero({
   };
 
   const handleToggleSequencePlayback = () => {
+    clearTempPause();
+    setIsPointerHolding(false);
     if (isManuallyPaused) {
       setIsManuallyPaused(false);
       setSequenceRunId((n) => n + 1);
@@ -259,16 +749,13 @@ export function ChristmasCelebrationHero({
   };
 
   const handleThumbnailClick = (idx: number) => {
-    if (idx === activeSceneIndex && isManuallyPaused) {
-      // Clicking the paused active thumbnail resumes the sequence smoothly
-      setIsManuallyPaused(false);
-      setSequenceRunId((n) => n + 1);
-    } else {
-      setActiveSceneIndex(idx);
-      setIsManuallyPaused(true);
+    setActiveSceneIndex(idx);
+    if (!isManuallyPaused) {
+      // Briefly pause to inspect the clicked scene, then auto-resume automatically
+      scheduleAutoResume(4200);
     }
     if (HOLIDAY_SCENES[idx]?.id === 'fireworks') {
-      triggerFireworkSalvo(5);
+      triggerFireworkSalvo(6);
     }
   };
 
@@ -276,6 +763,7 @@ export function ChristmasCelebrationHero({
     setCelebrationRevealed(false);
     setIsSequenceActive(false);
     setIsManuallyPaused(false);
+    clearTempPause();
     setPreviewCountdown(5);
     setActiveSceneIndex(3);
     if (soundEnabledRef.current) {
@@ -417,16 +905,20 @@ export function ChristmasCelebrationHero({
       const dt = Math.min(0.045, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      // Ambient periodic fireworks + salvo queue drainage
+      // Ambient periodic fireworks (intensified dual-bursts on Scene 05: 2027 Fireworks) + salvo queue drainage
+      const isFireworksScene = activeSceneIdRef.current === 'fireworks';
       ambientTimer += dt;
-      if (ambientTimer > 1.75) {
+      if (ambientTimer > (isFireworksScene ? 0.85 : 1.75)) {
         ambientTimer = 0;
         launchRocket(true);
+        if (isFireworksScene) {
+          launchRocket(false);
+        }
       }
 
       if (salvoQueueRef.current > 0) {
         salvoTimer += dt;
-        if (salvoTimer >= 0.22) {
+        if (salvoTimer >= 0.2) {
           salvoTimer = 0;
           salvoQueueRef.current -= 1;
           launchRocket(false);
@@ -535,19 +1027,36 @@ export function ChristmasCelebrationHero({
       }
       className="relative flex min-h-[calc(100vh-4rem)] flex-col justify-between overflow-hidden border-b border-[#D9B668]/30 bg-[#070508]"
     >
-      {/* Full-Screen Cinematic Holiday Photography Backdrop with Crossfade */}
+      {/* Full-Screen Cinematic Holiday Photography Backdrop with Crossfade + Ken Burns + Live Glow/Fairy Lights */}
       <AnimatePresence mode="sync">
-        <motion.img
+        <motion.div
           key={activeScene.id}
-          src={activeScene.image}
-          alt={language === 'ne' ? activeScene.altNe : activeScene.altEn}
-          referrerPolicy="no-referrer"
-          initial={{ opacity: 0, scale: 1.05 }}
-          animate={{ opacity: 0.72, scale: 1 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 0.78 }}
           exit={{ opacity: 0 }}
           transition={{ duration: prefersReducedMotion ? 0.2 : 1.15, ease: 'easeOut' }}
-          className="absolute inset-0 z-0 h-full w-full object-cover will-change-transform"
-        />
+          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        >
+          <img
+            src={activeScene.image}
+            alt={language === 'ne' ? activeScene.altNe : activeScene.altEn}
+            referrerPolicy="no-referrer"
+            className={`h-full w-full object-cover will-change-transform ${
+              prefersReducedMotion
+                ? ''
+                : activeScene.id === 'village'
+                ? 'animate-village-parallax'
+                : activeSceneIndex % 2 === 0
+                ? 'animate-ken-burns-a'
+                : 'animate-ken-burns-b'
+            }`}
+          />
+          <HolidaySceneAtmosphere
+            sceneId={activeScene.id}
+            variant="hero"
+            prefersReducedMotion={Boolean(prefersReducedMotion)}
+          />
+        </motion.div>
       </AnimatePresence>
 
       {/* Deep Romantic Crimson, Emerald & Midnight Measured Contrast Scrims */}
@@ -664,7 +1173,11 @@ export function ChristmasCelebrationHero({
               <div className="inline-flex items-baseline gap-4">
                 <span
                   aria-label="2027"
-                  className="font-display tabular-nums bg-gradient-to-b from-[#FFF6D6] via-[#E6CB8E] to-[#B68932] bg-clip-text text-7xl leading-none font-semibold tracking-tight text-transparent drop-shadow-[0_0_32px_rgba(217,182,104,0.45)] sm:text-8xl lg:text-[7.2rem]"
+                  className={`font-display tabular-nums bg-gradient-to-b from-[#FFF6D6] via-[#E6CB8E] to-[#B68932] bg-clip-text text-7xl leading-none font-semibold tracking-tight text-transparent sm:text-8xl lg:text-[7.2rem] ${
+                    activeScene.id === 'fireworks' && !prefersReducedMotion
+                      ? 'animate-shimmer-2027'
+                      : 'drop-shadow-[0_0_32px_rgba(217,182,104,0.45)]'
+                  }`}
                 >
                   2027
                 </span>
@@ -869,32 +1382,55 @@ export function ChristmasCelebrationHero({
                 </div>
               )}
 
-              {/* Featured Scene Still Card (Crossfades in sync with 5-scene gallery) */}
+              {/* Featured Scene Still Card (Crossfades + Ken Burns / Village Parallax + Live Snow/Flicker/Lights/Fireworks) */}
               <div
                 className="mt-4 overflow-hidden border border-[#D9B668]/20 bg-[#140C0E]"
-                onMouseEnter={() => setIsGalleryHovered(true)}
-                onMouseLeave={() => setIsGalleryHovered(false)}
+                onPointerDown={() => setIsPointerHolding(true)}
+                onPointerUp={() => setIsPointerHolding(false)}
+                onPointerCancel={() => setIsPointerHolding(false)}
+                onPointerLeave={() => setIsPointerHolding(false)}
               >
                 <div className="relative aspect-[16/9] overflow-hidden bg-[#0B090A]">
                   <AnimatePresence mode="sync">
-                    <motion.img
+                    <motion.div
                       key={activeScene.id}
-                      src={activeScene.image}
-                      alt={language === 'ne' ? activeScene.altNe : activeScene.altEn}
-                      referrerPolicy="no-referrer"
-                      initial={{ opacity: 0, scale: 1.04 }}
-                      animate={{ opacity: 1, scale: 1 }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{
                         duration: prefersReducedMotion ? 0.2 : 0.9,
                         ease: 'easeOut',
                       }}
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
+                      className="pointer-events-none absolute inset-0 overflow-hidden"
+                    >
+                      <img
+                        src={activeScene.image}
+                        alt={language === 'ne' ? activeScene.altNe : activeScene.altEn}
+                        referrerPolicy="no-referrer"
+                        className={`h-full w-full object-cover will-change-transform ${
+                          prefersReducedMotion
+                            ? ''
+                            : activeScene.id === 'village'
+                            ? 'animate-village-parallax'
+                            : activeSceneIndex % 2 === 0
+                            ? 'animate-ken-burns-a'
+                            : 'animate-ken-burns-b'
+                        }`}
+                      />
+                      <HolidaySceneAtmosphere
+                        sceneId={activeScene.id}
+                        variant="preview"
+                        prefersReducedMotion={Boolean(prefersReducedMotion)}
+                      />
+                    </motion.div>
                   </AnimatePresence>
+                  <PreviewCardCanvasOverlay
+                    sceneId={activeScene.id}
+                    prefersReducedMotion={Boolean(prefersReducedMotion)}
+                  />
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B090A]/85 via-transparent to-transparent"
+                    className="pointer-events-none absolute inset-0 z-[6] bg-gradient-to-t from-[#0B090A]/85 via-transparent to-transparent"
                   />
                   <div className="absolute inset-x-3 bottom-2.5 z-10 flex items-center justify-between gap-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-medium text-[#F5DDA0]">
@@ -925,8 +1461,10 @@ export function ChristmasCelebrationHero({
         {/* Bottom 5-Scene Real Christmas & New Year 2027 Photographic Gallery Switcher */}
         <div
           className="pt-2"
-          onMouseEnter={() => setIsGalleryHovered(true)}
-          onMouseLeave={() => setIsGalleryHovered(false)}
+          onPointerDown={() => setIsPointerHolding(true)}
+          onPointerUp={() => setIsPointerHolding(false)}
+          onPointerCancel={() => setIsPointerHolding(false)}
+          onPointerLeave={() => setIsPointerHolding(false)}
         >
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#DFD5C3]/85">
             <span className="inline-flex items-center gap-1.5 tracking-[0.18em] text-[#D9B668] uppercase">
@@ -955,10 +1493,10 @@ export function ChristmasCelebrationHero({
                     ? language === 'ne'
                       ? 'फेरि चलाउनुहोस्'
                       : 'Resume Tour'
-                    : isGalleryHovered
+                    : isTemporarilyPaused || isPointerHolding
                     ? language === 'ne'
-                      ? 'रोकिएको (होभर)'
-                      : 'Paused on Hover'
+                      ? 'केही बेर रोकिएको...'
+                      : 'Resuming Shortly...'
                     : language === 'ne'
                     ? `चल्दैछ 0${activeSceneIndex + 1}/0${HOLIDAY_SCENES.length}`
                     : `Auto Tour 0${activeSceneIndex + 1}/0${HOLIDAY_SCENES.length}`}
@@ -993,19 +1531,27 @@ export function ChristmasCelebrationHero({
                       : 'border-[#D9B668]/25 hover:border-[#D9B668]/65'
                   }`}
                 >
-                  <div className="aspect-[16/9] w-full overflow-hidden bg-[#0B090A]">
+                  <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0B090A]">
                     <img
                       src={scene.image}
                       alt={language === 'ne' ? scene.altNe : scene.altEn}
                       referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      style={{ animationDelay: `${idx * -2.2}s` }}
+                      className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${
+                        prefersReducedMotion ? '' : 'animate-thumbnail-breathe'
+                      }`}
+                    />
+                    <HolidaySceneAtmosphere
+                      sceneId={scene.id}
+                      variant="thumbnail"
+                      prefersReducedMotion={Boolean(prefersReducedMotion)}
                     />
                     <div
                       aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-t from-[#0B090A]/85 via-[#0B090A]/20 to-transparent"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B090A]/85 via-[#0B090A]/20 to-transparent"
                     />
                   </div>
-                  <div className="absolute inset-x-2 bottom-1.5 flex items-center justify-between gap-1">
+                  <div className="absolute inset-x-2 bottom-1.5 z-10 flex items-center justify-between gap-1">
                     <p className="truncate text-[11px] font-medium text-[#F6F1E7]">
                       {language === 'ne' ? scene.labelNe : scene.labelEn}
                     </p>

@@ -78,12 +78,130 @@
   50% { transform: translateY(-6px); }
 }
 
+@keyframes scene-candle-flicker {
+  0%, 100% { opacity: 0.62; transform: translate(-50%, -50%) scale(0.94); }
+  18% { opacity: 0.96; transform: translate(-50%, -50%) scale(1.08); }
+  36% { opacity: 0.56; transform: translate(-50%, -50%) scale(0.91); }
+  54% { opacity: 1; transform: translate(-50%, -50%) scale(1.14); }
+  72% { opacity: 0.72; transform: translate(-50%, -50%) scale(0.98); }
+  88% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.05); }
+}
+
+@keyframes scene-fairy-twinkle {
+  0%, 100% { opacity: 0.12; transform: translate(-50%, -50%) scale(0.68); }
+  45% { opacity: 0.98; transform: translate(-50%, -50%) scale(1.22); }
+  65% { opacity: 0.48; transform: translate(-50%, -50%) scale(0.92); }
+}
+
+@keyframes scene-snow-drift {
+  0% { transform: translate3d(0, -14px, 0); opacity: 0; }
+  14% { opacity: 0.85; }
+  86% { opacity: 0.75; }
+  100% { transform: translate3d(18px, 128px, 0); opacity: 0; }
+}
+
+@keyframes scene-snow-drift-sm {
+  0% { transform: translate3d(0, -10px, 0); opacity: 0; }
+  15% { opacity: 0.85; }
+  85% { opacity: 0.75; }
+  100% { transform: translate3d(10px, 78px, 0); opacity: 0; }
+}
+
+@keyframes scene-ken-burns-a {
+  0% { transform: scale(1.01) translate3d(0, 0, 0); }
+  100% { transform: scale(1.095) translate3d(-1.2%, -0.9%, 0); }
+}
+
+@keyframes scene-ken-burns-b {
+  0% { transform: scale(1.085) translate3d(1%, -0.6%, 0); }
+  100% { transform: scale(1.01) translate3d(-0.6%, 0.5%, 0); }
+}
+
+@keyframes scene-thumbnail-breathe {
+  0%, 100% { transform: scale(1.01) translate3d(0, 0, 0); }
+  50% { transform: scale(1.075) translate3d(-0.6%, -0.5%, 0); }
+}
+
+@keyframes scene-firework-bloom {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.28); }
+  25% { opacity: 0.92; transform: translate(-50%, -50%) scale(0.95); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.55); }
+}
+
+@keyframes scene-village-parallax {
+  0% { transform: scale(1.06) translate3d(-1.4%, -0.3%, 0); }
+  50% { transform: scale(1.09) translate3d(1.3%, -0.9%, 0); }
+  100% { transform: scale(1.06) translate3d(-1.4%, -0.3%, 0); }
+}
+
+@keyframes scene-rising-spark {
+  0% { transform: translate3d(0, 12px, 0) scale(0.6); opacity: 0; }
+  18% { opacity: 0.95; }
+  75% { opacity: 0.72; }
+  100% { transform: translate3d(12px, -110px, 0) scale(1.1); opacity: 0; }
+}
+
+@keyframes scene-shimmer-2027 {
+  0%, 100% {
+    filter: drop-shadow(0 0 24px rgba(217, 182, 104, 0.45));
+    opacity: 0.94;
+  }
+  50% {
+    filter: drop-shadow(0 0 46px rgba(255, 224, 146, 0.88)) drop-shadow(0 0 18px rgba(217, 75, 106, 0.42));
+    opacity: 1;
+  }
+}
+
 .animate-gift-twinkle {
   animation: gift-twinkle 2.8s ease-in-out infinite;
 }
 
 .animate-gift-float {
   animation: gift-float-slow 5.2s ease-in-out infinite;
+}
+
+.animate-candle-flicker {
+  animation: scene-candle-flicker 2.7s ease-in-out infinite;
+}
+
+.animate-fairy-twinkle {
+  animation: scene-fairy-twinkle 3.2s ease-in-out infinite;
+}
+
+.animate-snow-drift {
+  animation: scene-snow-drift 6.5s linear infinite;
+}
+
+.animate-snow-drift-sm {
+  animation: scene-snow-drift-sm 5.5s linear infinite;
+}
+
+.animate-ken-burns-a {
+  animation: scene-ken-burns-a 14s ease-in-out infinite alternate;
+}
+
+.animate-ken-burns-b {
+  animation: scene-ken-burns-b 15s ease-in-out infinite alternate;
+}
+
+.animate-village-parallax {
+  animation: scene-village-parallax 16s ease-in-out infinite;
+}
+
+.animate-rising-spark {
+  animation: scene-rising-spark 4.2s ease-out infinite;
+}
+
+.animate-shimmer-2027 {
+  animation: scene-shimmer-2027 2.8s ease-in-out infinite;
+}
+
+.animate-thumbnail-breathe {
+  animation: scene-thumbnail-breathe 11s ease-in-out infinite;
+}
+
+.animate-firework-bloom {
+  animation: scene-firework-bloom 3.6s ease-out infinite;
 }
 
 .tabular-nums {
@@ -132,7 +250,18 @@
     scroll-behavior: auto;
   }
   .animate-gift-twinkle,
-  .animate-gift-float {
+  .animate-gift-float,
+  .animate-candle-flicker,
+  .animate-fairy-twinkle,
+  .animate-snow-drift,
+  .animate-snow-drift-sm,
+  .animate-ken-burns-a,
+  .animate-ken-burns-b,
+  .animate-village-parallax,
+  .animate-rising-spark,
+  .animate-shimmer-2027,
+  .animate-thumbnail-breathe,
+  .animate-firework-bloom {
     animation: none;
   }
 }
