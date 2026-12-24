@@ -31,6 +31,7 @@ interface ChristmasCelebrationHeroProps {
   onCelebrate: () => void;
   onContinueToLoveStory: () => void;
   onNavigate: (page: PageId) => void;
+  onReplayHeartIntro?: () => void;
 }
 
 interface HolidayScene {
@@ -609,6 +610,7 @@ export function ChristmasCelebrationHero({
   onCelebrate,
   onContinueToLoveStory,
   onNavigate,
+  onReplayHeartIntro,
 }: ChristmasCelebrationHeroProps) {
   const prefersReducedMotion = useReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1092,6 +1094,21 @@ export function ChristmasCelebrationHero({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {onReplayHeartIntro && (
+              <button
+                type="button"
+                onClick={onReplayHeartIntro}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 border border-[#ff85b3]/45 bg-[#0B090A]/80 px-3 text-xs font-medium text-[#ffe6ef] backdrop-blur-md transition-colors hover:border-[#ff85b3] hover:bg-[#2a0c18]"
+              >
+                <Heart className="h-3.5 w-3.5 text-[#ff85b3]" aria-hidden="true" />
+                <span>
+                  {language === 'ne'
+                    ? 'हार्ट एनिमेसन फेरि हेर्नुहोस्'
+                    : 'Replay Heart Animation'}
+                </span>
+              </button>
+            )}
+
             {/* Explicit Mute / Unmute Control (zero autoplay until user opts in) */}
             <button
               type="button"

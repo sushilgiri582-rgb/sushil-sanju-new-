@@ -7,8 +7,8 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChapterDrawer } from './components/ChapterDrawer';
-import { CinematicPreloader } from './components/CinematicPreloader';
 import { FlowerPetalRain } from './components/FlowerPetalRain';
+import { ParticleHeartIntro } from './components/ParticleHeartIntro';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { ReadingProgressBar } from './components/ReadingProgressBar';
@@ -106,6 +106,11 @@ export default function App() {
   const [preloaderDone, setPreloaderDone] = useState<boolean>(
     () => isPrivateAdminLocation() || isDeveloperProfileLocation()
   );
+  const [heartIntroKey, setHeartIntroKey] = useState<number>(0);
+  const handleReplayHeartIntro = useCallback(() => {
+    setHeartIntroKey((k) => k + 1);
+    setPreloaderDone(false);
+  }, []);
   const [language, setLanguage] = useState<Language>('en');
   const [activePage, setActivePage] = useState<PageId>('home');
   const [activeChapterNumber, setActiveChapterNumber] = useState<number>(1);
@@ -502,7 +507,8 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#0B090A] text-[#F6F1E7]">
       {!preloaderDone && (
-        <CinematicPreloader
+        <ParticleHeartIntro
+          key={heartIntroKey}
           language={language}
           onComplete={() => {
             setPreloaderDone(true);
@@ -608,6 +614,7 @@ export default function App() {
                   onSelectChapter={selectChapter}
                   onToggleLanguage={setLanguage}
                   onCelebrate={triggerCelebration}
+                  onReplayHeartIntro={handleReplayHeartIntro}
                 />
               )}
 

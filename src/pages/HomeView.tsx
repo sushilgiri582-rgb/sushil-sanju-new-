@@ -33,6 +33,7 @@ interface HomeViewProps {
   onSelectChapter: (chapterNumber: number) => void;
   onToggleLanguage: (lang: Language) => void;
   onCelebrate: () => void;
+  onReplayHeartIntro?: () => void;
 }
 
 const CINEMA_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -46,6 +47,7 @@ export function HomeView({
   onSelectChapter,
   onToggleLanguage,
   onCelebrate,
+  onReplayHeartIntro,
 }: HomeViewProps) {
   const t = COPY[language];
   const prefersReducedMotion = useReducedMotion();
@@ -140,6 +142,7 @@ export function HomeView({
         onCelebrate={onCelebrate}
         onContinueToLoveStory={scrollToLoveStory}
         onNavigate={onNavigate}
+        onReplayHeartIntro={onReplayHeartIntro}
       />
 
       {/* PREMIUM INTERACTIVE SECTION: Gifts From The Heart ❤️ */}
