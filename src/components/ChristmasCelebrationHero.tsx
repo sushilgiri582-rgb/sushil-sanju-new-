@@ -1103,8 +1103,8 @@ export function ChristmasCelebrationHero({
                 <Heart className="h-3.5 w-3.5 text-[#ff85b3]" aria-hidden="true" />
                 <span>
                   {language === 'ne'
-                    ? 'हार्ट एनिमेसन फेरि हेर्नुहोस्'
-                    : 'Replay Heart Animation'}
+                    ? 'ब्रह्माण्ड यात्रा फेरि हेर्नुहोस्'
+                    : 'Replay Cosmic Intro'}
                 </span>
               </button>
             )}
