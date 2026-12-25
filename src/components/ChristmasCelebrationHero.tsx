@@ -93,8 +93,8 @@ const HOLIDAY_SCENES: HolidayScene[] = [
     altNe: 'आकाशभरि झिलिमिली सुनौला आतिशबाजी र २०२७ को उत्सव',
     labelEn: '2027 Fireworks',
     labelNe: '२०२७ आतिशबाजी',
-    captionEn: 'Midnight golden fireworks welcoming New Year 2027',
-    captionNe: 'नयाँ वर्ष २०२७ लाई स्वागत गर्ने सुनौला आतिशबाजी',
+    captionEn: 'Golden fireworks counting down to Pre-New-Year 2027',
+    captionNe: 'प्रि-नयाँ वर्ष २०२७ तर्फको सुनौला आतिशबाजी उत्सव',
   },
 ];
 
@@ -1024,8 +1024,8 @@ export function ChristmasCelebrationHero({
     <section
       aria-label={
         language === 'ne'
-          ? 'क्रिसमस र नयाँ वर्ष २०२७ भव्य उत्सव'
-          : 'Christmas & New Year 2027 Opening Celebration'
+          ? 'क्रिसमस २०२६ + प्रि-नयाँ वर्ष २०२७ उत्सव'
+          : 'Christmas 2026 + Pre-New-Year 2027 Celebration'
       }
       className="relative flex min-h-[calc(100vh-4rem)] flex-col justify-between overflow-hidden border-b border-[#D9B668]/30 bg-[#070508]"
     >
@@ -1088,8 +1088,8 @@ export function ChristmasCelebrationHero({
             <Snowflake className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
             <span className="tracking-[0.22em] uppercase">
               {language === 'ne'
-                ? 'सुशील र सञ्जु · क्रिसमस र नयाँ वर्ष २०२७ उत्सव'
-                : 'Sushil & Sanju · Christmas & New Year 2027'}
+                ? 'सुशील र सञ्जु · क्रिसमस २०२६ + प्रि-नयाँ वर्ष २०२७'
+                : 'Sushil & Sanju · Christmas 2026 + Pre-New-Year 2027'}
             </span>
           </div>
 
@@ -1175,8 +1175,8 @@ export function ChristmasCelebrationHero({
               <Trees className="h-4 w-4 text-emerald-400" aria-hidden="true" />
               <span>
                 {language === 'ne'
-                  ? 'क्रिसमस र नववर्ष उत्सव संस्करण'
-                  : 'Winter Wonderland · Midnight Celebration'}
+                  ? 'भाग १ · डिसेम्बर २५, २०२६ · क्रिसमस उत्सव'
+                  : 'Part 1 · December 25, 2026 · Christmas Celebration'}
               </span>
             </motion.p>
 
@@ -1199,27 +1199,32 @@ export function ChristmasCelebrationHero({
                   2027
                 </span>
                 <span className="font-display text-lg italic text-emerald-300/95 sm:text-2xl">
-                  {language === 'ne' ? 'नयाँ आशाको वर्ष' : 'Midnight Threshold'}
+                  {language === 'ne' ? '२०२७ आउँदैछ...' : '2027 is Coming...'}
                 </span>
               </div>
 
               <h1 className="font-display text-balance mt-2 text-3xl leading-[1.08] font-medium text-[#F6F1E7] sm:text-5xl lg:text-[3.3rem]">
-                {celebrationRevealed || previewCountdown === 0 ? (
+                {celebrationRevealed ? (
                   <span className="text-[#F5DDA0]">
                     {language === 'ne'
-                      ? 'क्रिसमसको शुभकामना तथा नयाँ वर्ष २०२७ को हार्दिक मंगलमय शुभकामना ❤️'
-                      : 'Merry Christmas & Happy New Year 2027!'}
+                      ? 'मेरी क्रिसमस २०२६ · प्रि-नयाँ वर्ष २०२७ को शुभकामना ❤️'
+                      : 'MERRY CHRISTMAS 2026'}
                   </span>
                 ) : language === 'ne' ? (
-                  'क्रिसमसको शुभकामना तथा नयाँ वर्ष २०२७ को हार्दिक मंगलमय शुभकामना ❤️'
+                  'मेरी क्रिसमस २०२६'
                 ) : (
-                  'MERRY CHRISTMAS & HAPPY NEW YEAR 2027 ❤️'
+                  'MERRY CHRISTMAS 2026'
                 )}
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#E6DFD2] sm:text-base lg:text-left">
                 {language === 'ne'
-                  ? '“हामीले सँगालेका सुन्दर सम्झनाहरू, साझा गरेको माया र भोलिका सम्भावनाहरूका लागि।”'
-                  : '“To the beautiful memories we cherish, the love we shared, and the possibilities of tomorrow.”'}
+                  ? 'यो क्रिसमसले न्यानोपन, खुशी र सुन्दर सम्झनाहरू ल्याओस्।'
+                  : 'May this Christmas bring warmth, happiness and beautiful memories.'}
+              </p>
+              <p className="mt-2 text-xs font-medium tracking-[0.2em] text-[#E6CB8E]/90 uppercase">
+                {language === 'ne'
+                  ? 'नयाँ सुरुवाततर्फ काउन्टडाउन · प्रि-नयाँ वर्ष उत्सव २०२७'
+                  : 'Counting down to a new beginning · Pre-New-Year Celebration 2027'}
               </p>
             </motion.div>
 
@@ -1253,7 +1258,7 @@ export function ChristmasCelebrationHero({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-[0.18em] text-[#F5DDA0] uppercase">
                       <Sparkles className="h-3.5 w-3.5 text-[#D9B668]" aria-hidden="true" />
-                      <span>HAPPY NEW YEAR 2027!</span>
+                      <span>HAPPY PRE-NEW-YEAR 2027!</span>
                     </p>
                     <button
                       type="button"
@@ -1266,8 +1271,8 @@ export function ChristmasCelebrationHero({
                   </div>
                   <p className="mt-1.5 text-sm leading-relaxed text-[#F6F1E7]">
                     {language === 'ne'
-                      ? 'क्रिसमसको न्यानो उज्यालो र २०२७ को आतिशबाजीसँगै—अब तल हाम्रा वास्तविक सम्झना र प्रेम कथाको यात्रामा प्रवेश गरौं।'
-                      : 'Beneath Christmas candlelight and 2027 golden fireworks—may this year bring warmth, clarity, and our finest shared memories ahead.'}
+                      ? 'क्रिसमस २०२६ को न्यानो उज्यालो र सुनौला आतिशबाजीसँगै—२०२७ अझ राम्रो सोच र नयाँ आशासहित आउँदैछ।'
+                      : 'Beneath Christmas 2026 candlelight and golden fireworks—2027 is coming with new hope and a better version of ourselves ahead.'}
                   </p>
                 </motion.div>
               )}
@@ -1286,21 +1291,39 @@ export function ChristmasCelebrationHero({
                 className="group relative inline-flex min-h-[52px] items-center gap-2.5 overflow-hidden bg-gradient-to-r from-[#8C1D35] via-[#B42846] to-[#D9B668] px-7 py-3.5 text-sm font-semibold tracking-[0.1em] text-[#FFFFFF] shadow-[0_14px_38px_rgba(180,40,70,0.42)] transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_16px_46px_rgba(217,182,104,0.42)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D9B668]"
               >
                 <Sparkles className="h-4 w-4 text-[#FFF4D1] transition-transform duration-300 group-hover:rotate-12" aria-hidden="true" />
-                <span>LET&apos;S CELEBRATE ❤️</span>
+                <span>
+                  {language === 'ne'
+                    ? 'क्रिसमस र प्रि-२०२७ मनाऔं ❤️'
+                    : 'CELEBRATE CHRISTMAS & PRE-2027 ❤️'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = document.getElementById('pre-new-year-2027');
+                  target?.scrollIntoView({
+                    behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                  });
+                }}
+                className="group inline-flex min-h-[52px] items-center gap-2 border border-[#D9B668]/55 bg-[#0B090A]/80 px-6 py-3.5 text-sm font-medium text-[#F6F1E7] backdrop-blur-md transition-all duration-300 hover:border-[#D9B668] hover:bg-[#24070E]/90"
+              >
+                <Sparkles className="h-4 w-4 text-[#D9B668]" aria-hidden="true" />
+                <span>
+                  {language === 'ne'
+                    ? 'प्रि-नयाँ वर्ष २०२७'
+                    : 'Pre-New-Year 2027'}
+                </span>
+                <ArrowDown className="h-4 w-4 text-[#D9B668] transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
               </button>
 
               <button
                 type="button"
                 onClick={onContinueToLoveStory}
-                className="group inline-flex min-h-[52px] items-center gap-2 border border-[#D9B668]/55 bg-[#0B090A]/80 px-6 py-3.5 text-sm font-medium text-[#F6F1E7] backdrop-blur-md transition-all duration-300 hover:border-[#D9B668] hover:bg-[#24070E]/90"
+                className="inline-flex min-h-[52px] items-center gap-2 border border-[#D9B668]/35 bg-[#0B090A]/70 px-5 py-3.5 text-xs font-medium tracking-wider text-[#F6F1E7] uppercase backdrop-blur-md transition-colors hover:border-[#D9B668]"
               >
                 <BookOpen className="h-4 w-4 text-[#D9B668]" aria-hidden="true" />
-                <span>
-                  {language === 'ne'
-                    ? 'हाम्रो प्रेम कथामा जानुहोस्'
-                    : 'Enter Our Love Story'}
-                </span>
-                <ArrowDown className="h-4 w-4 text-[#D9B668] transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
+                <span>{language === 'ne' ? 'हाम्रो प्रेम कथा' : 'Love Story'}</span>
               </button>
 
               <button
@@ -1328,11 +1351,11 @@ export function ChristmasCelebrationHero({
                   <span>
                     {previewCountdown !== null
                       ? language === 'ne'
-                        ? 'काउन्टडाउन पूर्वावलोकन'
-                        : 'Midnight Finale Preview'
+                        ? 'आतिशबाजी पूर्वावलोकन'
+                        : 'Pre-New-Year Fireworks Preview'
                       : language === 'ne'
-                      ? 'नयाँ वर्ष २०२७ काउन्टडाउन'
-                      : 'Countdown to New Year 2027'}
+                      ? 'प्रि-नयाँ वर्ष २०२७ काउन्टडाउन'
+                      : 'Pre-New-Year 2027 Countdown'}
                   </span>
                 </p>
 
@@ -1342,7 +1365,7 @@ export function ChristmasCelebrationHero({
                   className="inline-flex min-h-[28px] items-center gap-1 border border-[#D9B668]/35 px-2.5 text-[11px] font-medium text-[#E6CB8E] transition-colors hover:border-[#D9B668] hover:text-white"
                 >
                   <Play className="h-3 w-3" aria-hidden="true" />
-                  <span>{language === 'ne' ? '५..४..३ परीक्षण' : '5s Climax Preview'}</span>
+                  <span>{language === 'ne' ? '५ से. आतिशबाजी परीक्षण' : '5s Fireworks Preview'}</span>
                 </button>
               </div>
 
@@ -1355,25 +1378,25 @@ export function ChristmasCelebrationHero({
                     transition={{ duration: 0.35 }}
                     className="font-display tabular-nums text-6xl font-semibold text-[#F5DDA0] drop-shadow-[0_0_24px_rgba(217,182,104,0.6)]"
                   >
-                    {previewCountdown > 0 ? previewCountdown : '2027!'}
+                    {previewCountdown > 0 ? previewCountdown : '2027'}
                   </motion.p>
                   <p className="mt-2 text-xs tracking-[0.24em] text-[#DFD5C3] uppercase">
                     {previewCountdown > 0
                       ? language === 'ne'
-                        ? 'नयाँ वर्षको स्वागत हुँदैछ...'
-                        : 'Preparing Midnight Fireworks...'
-                      : 'HAPPY NEW YEAR 2027!'}
+                        ? 'सुनौला आतिशबाजी तयार हुँदैछन्...'
+                        : 'Preparing Golden Fireworks...'
+                      : '2027 IS COMING... · PRE-NEW-YEAR 2027!'}
                   </p>
                 </div>
-              ) : liveCountdown.isReached || celebrationRevealed ? (
+              ) : liveCountdown.isReached ? (
                 <div className="py-5 text-center">
                   <p className="font-display text-3xl font-medium text-[#F5DDA0] sm:text-4xl">
-                    HAPPY NEW YEAR 2027!
+                    WELCOME 2027!
                   </p>
                   <p className="mt-2 text-xs text-[#DFD5C3]">
                     {language === 'ne'
-                      ? 'मेरी क्रिसमस र नयाँ वर्ष २०२७ को शुभकामना, सुशील र सञ्जु ❤️'
-                      : 'Merry Christmas & Happy New Year 2027 · Sushil & Sanju ❤️'}
+                      ? 'मेरी क्रिसमस २०२६ र नयाँ वर्ष २०२७ को शुभकामना · सुशील र सञ्जु ❤️'
+                      : 'Merry Christmas 2026 & Happy New Year 2027 · Sushil & Sanju ❤️'}
                   </p>
                 </div>
               ) : (
@@ -1488,8 +1511,8 @@ export function ChristmasCelebrationHero({
               <Heart className="h-3 w-3 text-[#E6647B]" aria-hidden="true" />
               <span>
                 {language === 'ne'
-                  ? 'क्रिसमस र २०२७ दृश्य संग्रह — हेर्न फोटोमा क्लिक गर्नुहोस्'
-                  : 'Christmas & 2027 Celebration Gallery — Select Any Scene'}
+                  ? 'क्रिसमस २०२६ र प्रि-नयाँ वर्ष २०२७ दृश्य संग्रह — हेर्न फोटोमा क्लिक गर्नुहोस्'
+                  : 'Christmas 2026 & Pre-New-Year 2027 Gallery — Select Any Scene'}
               </span>
             </span>
 
@@ -1522,8 +1545,8 @@ export function ChristmasCelebrationHero({
 
               <span className="hidden text-[#A8998C] sm:inline">
                 {language === 'ne'
-                  ? 'तल हाम्रो वास्तविक प्रेम कथा सुरु हुन्छ ↓'
-                  : 'Our Original Love Story Continues Below ↓'}
+                  ? 'तल प्रि-नयाँ वर्ष २०२७ र हाम्रो नयाँ सुरुवात ↓'
+                  : 'Pre-New-Year 2027 & Our New Beginning Below ↓'}
               </span>
             </div>
           </div>

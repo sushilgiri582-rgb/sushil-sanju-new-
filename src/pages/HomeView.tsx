@@ -8,6 +8,7 @@ import { ChristmasCelebrationHero } from '../components/ChristmasCelebrationHero
 import { ChronicleChaptersSection } from '../components/ChronicleChaptersSection';
 import { AmbientMotes, ArchivalMediaFrame, CinemaReveal } from '../components/CinemaMotion';
 import { GiftsFromTheHeartSection } from '../components/GiftsFromTheHeartSection';
+import { PreNewYear2027Section } from '../components/PreNewYear2027Section';
 import {
   DirectMediaLightbox,
   DirectPhotoImage,
@@ -135,7 +136,7 @@ export function HomeView({
 
   return (
     <div ref={rootRef}>
-      {/* FIRST SCREEN: Extraordinary Christmas & New Year 2027 Celebration Experience (Preserved) */}
+      {/* PART 1: CHRISTMAS 2026 CELEBRATION HERO */}
       <ChristmasCelebrationHero
         language={language}
         onToggleLanguage={onToggleLanguage}
@@ -143,6 +144,13 @@ export function HomeView({
         onContinueToLoveStory={scrollToLoveStory}
         onNavigate={onNavigate}
         onReplayHeartIntro={onReplayHeartIntro}
+      />
+
+      {/* PARTS 2 & 3: PRE-NEW-YEAR 2027 + OUR NEW BEGINNING + FINAL GREETING */}
+      <PreNewYear2027Section
+        language={language}
+        onCelebrate={onCelebrate}
+        onContinueToLoveStory={scrollToLoveStory}
       />
 
       {/* PREMIUM INTERACTIVE SECTION: Gifts From The Heart ❤️ */}
